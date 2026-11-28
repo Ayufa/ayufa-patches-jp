@@ -25,7 +25,9 @@ The build itself adds no patch machinery of its own:
    host: a full Piko tree with the Morphe Gradle plugin).
 2. Pin the Morphe patcher version in the temporary tree's version
    catalog (see _override_patcher_version): the host catalog's
-   patcher is too old for the KakaoTalk patch set.
+   patcher is too old for the KakaoTalk patch set. Accompanying
+   that, rewrite the host utility's one pre-2.4 generic
+   PatchContext bound (see _adapt_piko_patch_context).
 3. Report the Japanese translation coverage of the Piko settings UI
    (untranslated keys fall back to English at runtime).
 4. Inject the Twitch patch set from sources/twitch: patch sources,
@@ -369,6 +371,55 @@ def _override_patcher_version(piko_directory: Path) -> None:
         "Overrode catalog morphe-patcher: "
         f"{_HOST_PATCHER_VERSION} -> {PATCHER_VERSION_OVERRIDE}"
     )
+
+
+# Companion adaptation to the patcher override above: patcher
+# 2.4.0 made PatchContext non-generic, and the host piko code has
+# exactly one pre-2.4 bound, ``<C : PatchContext<*>>`` in
+# InstallAvailability.kt. That file's unsupportedOnMount helper is
+# called from the NewX patch files, so the one stale token fails
+# the whole :patches compile under the pinned patcher. The token
+# occurs exactly once across the piko/twitch source copies. The
+# rewrite below drops the star projection in the build tree only;
+# the sources/piko copy keeps upstream's code untouched. Approved
+# by the user on 2026-11-28; retire this adaptation when upstream
+# piko adapts to patcher 2.4+ (the count assertion in
+# _adapt_piko_patch_context fails the build once the token is
+# gone, which is the signal).
+def _adapt_piko_patch_context(piko_directory: Path) -> None:
+    """Rewrite the host's one generic PatchContext bound for patcher 2.4+.
+
+    Build-tree only. The replacement is count-asserted: exactly
+    one occurrence of ``PatchContext<*>`` must be present in
+    InstallAvailability.kt, so an upstream change to that file
+    fails the build here instead of silently adapting more (or
+    less) than intended.
+    """
+    target = (
+        piko_directory
+        / "patches"
+        / "src"
+        / "main"
+        / "kotlin"
+        / "app"
+        / "crimera"
+        / "patches"
+        / "newx"
+        / "utils"
+        / "InstallAvailability.kt"
+    )
+    text = target.read_text(encoding="utf-8")
+    old_token = "PatchContext<*>"
+    count = text.count(old_token)
+    if count != 1:
+        raise ValueError(
+            f"Expected 1 occurrence of {old_token!r} in {target}, "
+            f"found {count}"
+        )
+    target.write_text(
+        text.replace(old_token, "PatchContext"), encoding="utf-8"
+    )
+    print("Adapted InstallAvailability.kt: PatchContext<*> -> PatchContext")
 
 
 # Version-catalog entries the KakaoTalk extension module needs but
@@ -934,6 +985,7 @@ def build_combined(
 
         prepare_build_tree(piko_directory)
         _override_patcher_version(piko_directory)
+        _adapt_piko_patch_context(piko_directory)
         report_translation_coverage(piko_directory)
         inject_twitch_sources(piko_directory)
         inject_kakao_sources(piko_directory)
