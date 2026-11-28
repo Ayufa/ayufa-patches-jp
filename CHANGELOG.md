@@ -2,6 +2,12 @@
 
 このプロジェクトのバージョンは、バンドル全体に対する独立したセマンティックバージョニング（`vX.Y.Z`）で管理します。上流（crimera/piko、ryykitty/twitch-patched）のバージョンとは連動しません。方針は [docs/UPSTREAM.md](docs/UPSTREAM.md) を参照してください。
 
+## [1.8.1] - 2026-11-28
+
+### 追加
+
+- KakaoTalk: 本家 revanced-patches v1.6.0 を取り込みました。新パッチ3件（「Show who hid messages or removed members」「Open chat member memo」「Disable SSL pinning」）を追加し、対応 KakaoTalk は 26.10.1 になりました。ゴーストモードには既読を付けないオプション群が追加され、設定 UI の日本語訳も新規36件を追加しています。X、Twitch のパッチに変更はありません。
+
 ## [1.8.0] - 2026-11-26
 
 ### 削除

@@ -4,7 +4,7 @@
 
 - X 側: [crimera/piko](https://github.com/crimera/piko) の `x-lite` ブランチ（NewX）。ビルダーの系譜は [crimera/piko-newx](https://github.com/crimera/piko-newx)。
 - Twitch 側: [ryykitty/twitch-patched](https://github.com/ryykitty/twitch-patched)（ベースは v1.5.0）。
-- KakaoTalk 側: [AmpleReVanced/revanced-patches](https://github.com/AmpleReVanced/revanced-patches)（ベースは v1.5.0、GPL-3.0）。収録するのは KakaoTalk 向けパッチだけで、同じ本家の他アプリ向けパッチは収録しません。
+- KakaoTalk 側: [AmpleReVanced/revanced-patches](https://github.com/AmpleReVanced/revanced-patches)（ベースは v1.6.0、GPL-3.0）。収録するのは KakaoTalk 向けパッチだけで、同じ本家の他アプリ向けパッチは収録しません。
 
 いずれも「本家をクローンし、言語だけを日本語にする」方式です。翻訳済みソースのコピーをこのリポジトリに保持し、ビルドはそのコピーをそのままビルドするだけです（v1.2.0 で統一。経緯は後述）。本家には迷惑をかけないため、次のルールを絶対とします。
 
@@ -59,8 +59,8 @@
 
 ## KakaoTalk 側: sources/kakao/
 
-- 本家 [AmpleReVanced/revanced-patches](https://github.com/AmpleReVanced/revanced-patches) のソースツリー全体のコピーを保持します（ベースは v1.5.0、コミットは `sources/kakao/UPSTREAM_BASE.md` に記録）。本家には KakaoTalk 向けパッチ（76件）のほかに DC Inside、AfreecaTV/SOOP、Naver ゲームコミュニティ、Onyx Note、Flexcil、Naver Map、Samsung Keyboard、Chzzk、StarNote 向けパッチが同居していますが、**収録するのは KakaoTalk 向けだけ**です。他アプリ向けパッチはコピーには残し、ビルドへの注入時に除外します（注入範囲は `sources/kakao/UPSTREAM_BASE.md` に明記）。
-- 日本語化は X 側と同じ addresources 方式です。パッチ宣言の `description`（KakaoTalk 全76件）をコピー側で直接翻訳し、設定 UI の文字列は `sources/kakao/patches/src/main/resources/addresources/values-ja-rJP/kakaotalk/strings.xml`（全187件）を実ファイルとして追加します（本家には韓国語訳 `values-ko-rKR` のみ存在）。`name` は本家の英語名のまま（絶対ルール）。拡張モジュール内の表示文字列はすべて addresources 経由のため、拡張コード自体は翻訳しません。詳細は `docs/LOCALIZATION.md`。
+- 本家 [AmpleReVanced/revanced-patches](https://github.com/AmpleReVanced/revanced-patches) のソースツリー全体のコピーを保持します（ベースは v1.6.0、コミットは `sources/kakao/UPSTREAM_BASE.md` に記録）。本家には KakaoTalk 向けパッチ（79件）のほかに DC Inside、AfreecaTV/SOOP、Naver ゲームコミュニティ、Onyx Note、Flexcil、Naver Map、Samsung Keyboard、Chzzk、StarNote 向けパッチが同居していますが、**収録するのは KakaoTalk 向けだけ**です。他アプリ向けパッチはコピーには残し、ビルドへの注入時に除外します（注入範囲は `sources/kakao/UPSTREAM_BASE.md` に明記）。
+- 日本語化は X 側と同じ addresources 方式です。パッチ宣言の `description`（KakaoTalk 全79件）をコピー側で直接翻訳し、設定 UI の文字列は `sources/kakao/patches/src/main/resources/addresources/values-ja-rJP/kakaotalk/strings.xml`（全223件）を実ファイルとして追加します（本家には韓国語訳 `values-ko-rKR` のみ存在）。`name` は本家の英語名のまま（絶対ルール）。拡張モジュール内の表示文字列はすべて addresources 経由のため、拡張コード自体は翻訳しません。詳細は `docs/LOCALIZATION.md`。
 - KakaoTalk パッチが依存する共有パッチ「Disable Sentry telemetry」（本家の `patches/shared/`、対象アプリを指定しない共通パッチで、KakaoTalk の「Disable Sentry」が依存）は、コンパイルに必要なため併せて注入します。本家の公開一覧にも含まれるパッチで、説明も日本語化しています。`scripts/verify_bundle.py` では `EXPECTED_UNIVERSAL_PATCHES` として区別して数えます。
 - 取り込み手順（本家のリリースタグ／`main` のみが対象）:
   1. 本家を読み取り専用で取得する（浅いクローン、または push URL を無効化したリモートからの fetch）。本家のバージョンタグはこのリポジトリには取り込みません。
@@ -111,9 +111,11 @@ v1.1.0〜v1.1.1 では、Morphe の一覧を「アプリごとに1パッチ」�
   - KakaoTalk パッチが import する `patches/shared/`・`patches/all/` のファイル6件だけを注入する（`_KAKAO_SHARED_FILES`）。本家が同梱する `app/morphe/patches/**` のライブラリソースは注入せず、ホスト側の Morphe ライブラリで代替する（X 側と同じ解決方法）。
   - `kakaotalk/shared/Resources.kt` のロケール一覧に `AppLocale("ja-rJP", "ja")` を追加する。本家は対象ロケールを既定＋韓国語に絞っているため、そのままだと日本語リソースがアプリへマージされない。
   - `extensions/kakaotalk/build.gradle.kts` に namespace（`app.revanced.extension.kakaotalk`）を明記し、`compileOnly(libs.morphe.extensions.library)` を追加する（本家では共有ライブラリの `api` 公開で見えていたものが、ホストの共有ライブラリでは `implementation` のため）。
-  - 本家の共有ライブラリがソースで持つ Morphe 設定 UI クラス（`app.morphe.extension.shared.settings.preference.*`、11ファイル）を、ビルドツリーの `extensions/shared/library` の同じパッケージへ追加する（ホストの共有ライブラリには無く、KakaoTalk 拡張のコンパイルに必要。本家と同じく `extensions/shared.mpe` に dex される）。
+  - 本家の共有ライブラリがソースで持つ Morphe 設定 UI クラス（`app.morphe.extension.shared.settings.preference.*`、11ファイル）と、本家 v1.6.0 で追加された `app.morphe.extension.shared.settings.DebugSettings`（1ファイル）を、ビルドツリーの `extensions/shared/library` の同じパッケージへ追加する（ホストの共有ライブラリには無く、KakaoTalk 拡張のコンパイルに必要。本家と同じく `extensions/shared.mpe` に dex される）。
   - ビルドツリーの `gradle/libs.versions.toml` に、KakaoTalk 拡張が必要なカタログ別名（okhttp、retrofit、netty-all、hiddenapibypass、exifinterface）を本家のバージョン・座標で追加する。
   - `settings` リソースルートからは DC Inside 用の2ファイルを除く（KakaoTalk のパッチは参照しない）。
+  - 「Disable SDK Tracker」パッチを、ビルドツリー内だけで v1.5.0 の形（共有ファクトリ `replaceStringPatch(...)` を `dependsOn` する形）へ書き換える。本家 v1.6.0 が Morphe Patcher 2.5.0 で追加された `replaceStrings` API を使うようになったが、ホスト（Piko 側カタログ固定）の Patcher は 2.3.0 で当該 API が無いため、そのままではコンパイルできない。本家が v1.6.0 で削除した共有ファイル `ReplaceStringPatch.kt` は、この適応のためにコピー（`sources/kakao/`）と `_KAKAO_SHARED_FILES` に保持する（削除に合わせた除外ではない）。各置換は件数アサート付きで、本家かホストの Patcher が追いついて対象の形が変わったらビルドが止まって検出できるので、その時点でこの適応と保持を撤去する。
+  - 旧適応（KakaoTalk 拡張 `SettingsActivity` の `BaseSettings.DEBUG` バインド除去）は撤去した。本家 v1.6.0 が新しい拡張ライブラリへ適応し、当該バインドを `bindDebugLevelPreference` へ置き換えたため不要になった（アサートが検出した時点で撤去する、という旧適応の想定どおりの終了）。
 - `patches/build.gradle.kts` の `about` ブロック（バンドル名・説明・配布元・作者・ライセンス）を、このプロジェクトの値に書き換える。
 - バージョンは `gradle.properties` の `version` を、このリポジトリのリリースバージョンに設定する。
 

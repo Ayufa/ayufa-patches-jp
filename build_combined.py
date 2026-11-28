@@ -317,6 +317,13 @@ def inject_twitch_sources(piko_directory: Path) -> None:
 # named universal patch "Disable Sentry telemetry" that the
 # KakaoTalk "Disable Sentry" patch depends on (it is part of
 # upstream's own patches-list.json with no compatible packages).
+# shared/misc/string/ReplaceStringPatch.kt is the exception in the
+# other direction: upstream deleted it in v1.6.0 (in favour of the
+# patcher 2.5.0 replaceStrings API), but it is KEPT here — and in
+# the sources/kakao copy — because build adaptation (7) rewrites
+# the KakaoTalk "Disable SDK Tracker" patch back to the
+# replaceStringPatch dependsOn form (see
+# _adapt_kakao_sdk_tracker_strings).
 _KAKAO_SHARED_FILES = (
     "shared/misc/packagename/ChangePackageNamePatch.kt",
     "shared/misc/string/ReplaceStringPatch.kt",
@@ -592,34 +599,90 @@ def _rewrite_kakao_read_all_bytes(piko_directory: Path) -> None:
     print("Adapted KakaoTalk patches: readAllBytes() -> readBytes() (2 sites)")
 
 
-def _adapt_kakao_debug_setting(extension_file: Path) -> None:
-    """Drop the KakaoTalk extension's binding to BaseSettings.DEBUG.
+def _adapt_kakao_sdk_tracker_strings(patch_file: Path) -> None:
+    """Rewrite the KakaoTalk "Disable SDK Tracker" patch to the old
+    replaceStringPatch form (build adaptation (7)).
 
-    morphe-extensions-library 2.2.0-dev.4 (pulled in by the piko
-    base) removed the BooleanSetting BaseSettings.DEBUG and replaced
-    it with the EnumSetting BaseSettings.DEBUG_LEVEL, so the upstream
-    bindSwitch(PREF_DEBUG, BaseSettings.DEBUG) call no longer
-    compiles; upstream has not adapted yet. A switch cannot bind an
-    enum setting, so in the build tree only the binding line is
-    replaced with removePreference(PREF_DEBUG) — the same call the
-    activity itself uses for preferences whose patch is not included.
-    The debug switch disappears from the KakaoTalk settings screen
-    and the library default (debug level DISABLED, the old DEBUG =
-    false equivalent) applies. The replacement count is asserted so
-    an upstream fix surfaces as an error instead of a silent rewrite.
+    Upstream v1.6.0 rewrote this patch on the patcher 2.5.0 API
+    app.morphe.patcher.patch.replaceStrings(...), which the host's
+    patcher 2.3.0 (pinned by the piko base's catalog) does not have,
+    and deleted the shared replaceStringPatch factory it used
+    before. In the build tree only, the patch is put back to its
+    v1.5.0 shape: the replaceStrings call inside execute is dropped
+    and the patch instead dependsOn(replaceStringPatch(...)) with
+    the same arguments, using the shared factory that
+    _KAKAO_SHARED_FILES keeps injecting for exactly this purpose
+    (its contains-based string replacement is the same semantics as
+    the StringComparisonType.CONTAINS call it replaces). Every
+    rewrite step is count-asserted, so when upstream or the host
+    patcher moves on and the v1.6.0 shape changes, the build fails
+    here instead of silently rewriting something else — that is the
+    signal to retire this adaptation.
     """
-    old = "bindSwitch(PREF_DEBUG, BaseSettings.DEBUG);"
-    text = extension_file.read_text(encoding="utf-8")
-    count = text.count(old)
+    text = patch_file.read_text(encoding="utf-8")
+
+    for import_line in (
+        "import app.morphe.patcher.StringComparisonType\n",
+        "import app.morphe.patcher.patch.replaceStrings\n",
+        "import app.morphe.patcher.string\n",
+    ):
+        count = text.count(import_line)
+        if count != 1:
+            raise ValueError(
+                f"Expected 1 occurrence of {import_line.strip()!r} in "
+                f"{patch_file}, found {count}"
+            )
+        text = text.replace(import_line, "")
+
+    anchor = (
+        "import app.revanced.patches.kakaotalk.shared.Constants."
+        "COMPATIBILITY_KAKAO\n"
+    )
+    count = text.count(anchor)
     if count != 1:
         raise ValueError(
-            f"Expected 1 BaseSettings.DEBUG binding in {extension_file}, "
+            f"Expected 1 COMPATIBILITY_KAKAO import in {patch_file}, "
             f"found {count}"
         )
-    extension_file.write_text(
-        text.replace(old, "removePreference(PREF_DEBUG);"), encoding="utf-8"
+    text = text.replace(
+        anchor,
+        anchor + "import app.revanced.patches.shared.misc.string."
+        "replaceStringPatch\n",
     )
-    print("Adapted KakaoTalk extension: BaseSettings.DEBUG binding removed")
+
+    old_block = (
+        "    compatibleWith(COMPATIBILITY_KAKAO)\n"
+        "\n"
+        "    execute {\n"
+        "        replaceStrings(string(\"ad.daum.net\", "
+        "StringComparisonType.CONTAINS) to \"example.com\")\n"
+    )
+    new_block = (
+        "    compatibleWith(COMPATIBILITY_KAKAO)\n"
+        "    dependsOn(\n"
+        "        replaceStringPatch(\"ad.daum.net\", \"example.com\")\n"
+        "    )\n"
+        "\n"
+        "    execute {\n"
+    )
+    count = text.count(old_block)
+    if count != 1:
+        raise ValueError(
+            f"Expected 1 replaceStrings call block in {patch_file}, "
+            f"found {count}"
+        )
+    text = text.replace(old_block, new_block)
+
+    if "replaceStrings" in text or "StringComparisonType" in text:
+        raise ValueError(
+            f"replaceStrings/StringComparisonType still present in "
+            f"{patch_file} after adaptation"
+        )
+    patch_file.write_text(text, encoding="utf-8")
+    print(
+        "Adapted KakaoTalk patch: Disable SDK Tracker rewritten to "
+        "replaceStringPatch dependsOn form"
+    )
 
 
 def inject_kakao_sources(piko_directory: Path) -> None:
@@ -676,19 +739,13 @@ def inject_kakao_sources(piko_directory: Path) -> None:
     _adapt_kakao_extension_build(
         piko_directory / "extensions" / "kakaotalk" / "build.gradle.kts"
     )
-    _adapt_kakao_debug_setting(
-        piko_directory
-        / "extensions"
+    _adapt_kakao_sdk_tracker_strings(
+        build_kotlin
+        / "patches"
         / "kakaotalk"
-        / "src"
-        / "main"
-        / "java"
-        / "app"
-        / "revanced"
-        / "extension"
-        / "kakaotalk"
-        / "settings"
-        / "SettingsActivity.java"
+        / "misc"
+        / "tracker"
+        / "DisableSdkTrackerPatch.kt"
     )
     # The KakaoTalk extension compiles against the Morphe preference
     # UI classes (app.morphe.extension.shared.settings.preference.*)
@@ -725,6 +782,39 @@ def inject_kakao_sources(piko_directory: Path) -> None:
         / "shared"
         / "settings"
         / "preference",
+    )
+    # Upstream v1.6.0 added settings/DebugSettings.java next to the
+    # preference/ tree (the KakaoTalk extension's Settings class and
+    # the vendored AbstractPreferenceFragment both reference it for
+    # the debug-level preference). It is an unmodified upstream copy,
+    # added to the same build-tree shared library the same way.
+    _copy_file(
+        KAKAO_SOURCES
+        / "extensions"
+        / "shared"
+        / "library"
+        / "src"
+        / "main"
+        / "java"
+        / "app"
+        / "morphe"
+        / "extension"
+        / "shared"
+        / "settings"
+        / "DebugSettings.java",
+        piko_directory
+        / "extensions"
+        / "shared"
+        / "library"
+        / "src"
+        / "main"
+        / "java"
+        / "app"
+        / "morphe"
+        / "extension"
+        / "shared"
+        / "settings"
+        / "DebugSettings.java",
     )
     _add_kakao_catalog_aliases(piko_directory)
 
