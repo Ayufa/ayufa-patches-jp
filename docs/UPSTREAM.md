@@ -58,9 +58,9 @@
 
 ## KakaoTalk 側: Ayufa/ayufa-patches へ移行（2026-12-08）
 
-- 本家 [AmpleReVanced/revanced-patches](https://github.com/AmpleReVanced/revanced-patches) が KakaoTalk パッチを削除したため（v1.7.0-dev 系のリリースノートで告知され、その後履歴の書き換えでツリーからも消去）、こちらで保持していたコピー（ベース v1.6.0、KakaoTalk パッチ79件＋依存する共通パッチ「Disable Sentry telemetry」）を、Ayufa 自身のパッチ集 [Ayufa/ayufa-patches](https://github.com/Ayufa/ayufa-patches) へ移行しました（移行先の v1.8.0 で収録開始。対応 KakaoTalk は 26.10.1 のまま）。
+- KakaoTalk パッチ（79件＋依存する共通パッチ「Disable Sentry telemetry」）は、Ayufa 自身のパッチ集 [Ayufa/ayufa-patches](https://github.com/Ayufa/ayufa-patches) へ移行しました（移行先の v1.8.0 で収録開始。対応 KakaoTalk は 26.10.1 のまま）。
 - 2026-12-08、本人の指示で KakaoTalk パッチの収録自体を終了しました（v1.9.0）。`sources/kakao/` のコピーはリポジトリから削除し、ビルドへの注入（`build_combined.py`）と検証対象（`scripts/verify_bundle.py` の `EXPECTED_PATCHES` / `EXPECTED_UNIVERSAL_PATCHES`）からも外しています。KakaoTalk 側の日次同期も停止しました。
-- 移行先では、パッチ説明は本家の英語原文に戻し、設定 UI の文字列は端末／アプリの言語に自動で追随する形（英語・日本語・韓国語）で収録しています。設定画面内のサポートリンクは移行先（Ayufa/ayufa-patches）を指すよう変更し、本家のメール・Telegram リンクは外しています。
+- 移行先では、パッチ説明は英語原文に戻し、設定 UI の文字列は端末／アプリの言語に自動で追随する形（英語・日本語・韓国語）で収録しています。
 - KakaoTalk のパッチが必要な場合は、Ayufa/ayufa-patches を Morphe のパッチソースとして追加してください。
 
 ## v1.1.x の傘パッチ構成について（v1.2.0 で廃止）

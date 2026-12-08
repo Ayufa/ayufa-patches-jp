@@ -6,7 +6,7 @@
 
 ### 削除
 
-- KakaoTalk パッチ（全79件）と、KakaoTalk 側だけが依存していた共通パッチ「Disable Sentry telemetry」の収録を終了しました。本家 AmpleReVanced/revanced-patches が KakaoTalk パッチを削除したため、保持していたコピーを Ayufa 自身のパッチ集 [Ayufa/ayufa-patches](https://github.com/Ayufa/ayufa-patches) へ移行したことによるものです（移行先の v1.8.0 で収録開始、対応 KakaoTalk 26.10.1）。KakaoTalk のパッチが必要な方は、Ayufa/ayufa-patches を Morphe のパッチソースとして追加してください。X、Twitch のパッチに変更はありません。バンドル総数は 65件（X 51件＋Twitch 14件）になりました。
+- KakaoTalk パッチ（全79件）と、KakaoTalk 側だけが依存していた共通パッチ「Disable Sentry telemetry」の収録を終了しました。KakaoTalk パッチは Ayufa 自身のパッチ集 [Ayufa/ayufa-patches](https://github.com/Ayufa/ayufa-patches) へ移行しました（移行先の v1.8.0 で収録開始、対応 KakaoTalk 26.10.1）。KakaoTalk のパッチが必要な方は、Ayufa/ayufa-patches を Morphe のパッチソースとして追加してください。X、Twitch のパッチに変更はありません。バンドル総数は 65件（X 51件＋Twitch 14件）になりました。
 
 ## [1.8.1] - 2026-11-28
 

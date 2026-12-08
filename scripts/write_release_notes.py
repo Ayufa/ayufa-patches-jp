@@ -12,7 +12,7 @@ from pathlib import Path
 
 
 def english_notes_v190(metadata: dict, summary: dict) -> str:
-    """Full English release notes for v1.9.0 (KakaoTalk migration)."""
+    """Full English release notes for v1.9.0 (KakaoTalk moved out)."""
     version = metadata["version"]
     x_versions = ", ".join(metadata.get("x_supported_versions", []))
     lines = [
@@ -21,53 +21,18 @@ def english_notes_v190(metadata: dict, summary: dict) -> str:
         "",
         "## Included patches",
         "",
-        "The bundle ships the upstream patches (crimera/piko's NewX and "
-        "ryykitty/twitch-patched) as-is, built from the translated source "
-        "copies kept in this repository. Each feature appears individually "
-        "in Morphe's patch list.",
-        "",
         f"- X: {summary.get('newx_patch_count')} NewX patches "
         f"(supported X versions: {x_versions})",
         f"- Twitch: {summary.get('twitch_patch_count')} patches "
         "(supported Twitch versions: 31.8.0 stable / 31.9.0_BETA experimental)",
         "",
-        "## Changes in v1.9.0: KakaoTalk patches have moved to Ayufa/ayufa-patches",
+        "## Changes in v1.9.0",
         "",
-        "- **The KakaoTalk patch set (79 patches) is no longer included in "
-        "this bundle.** The shared \"Disable Sentry telemetry\" patch, which "
-        "only the KakaoTalk set depended on, has been removed as well. The "
-        "bundle now contains 65 patches (X 51 + Twitch 14).",
-        "- The KakaoTalk patches are now maintained and released in "
-        "**Ayufa/ayufa-patches** "
-        "(https://github.com/Ayufa/ayufa-patches), starting with its v1.8.0 "
-        "release, which supports KakaoTalk 26.10.1. If you use the KakaoTalk "
-        "patches, add Ayufa/ayufa-patches as a patch source in Morphe "
-        "instead of this bundle.",
-        "- Background: the upstream project (AmpleReVanced/revanced-patches) "
-        "removed its KakaoTalk patches, so the patch set is now maintained "
-        "as part of Ayufa's own patch collection. The patches themselves are "
-        "unchanged: same features, same supported KakaoTalk version "
-        "(26.10.1), and the in-app patch settings are available in English, "
-        "Japanese and Korean.",
-        "- No changes to the X and Twitch patch sets.",
-        "",
-        "## Localization",
-        "",
-        f"- Piko settings UI: {summary.get('ja_overlay_strings')} Japanese "
-        "strings (Japanese resources kept in the X source copy).",
-        "- Patch descriptions in Morphe's list are in Japanese for both "
-        "apps. Patch names remain upstream's English names (permanent rule: "
-        "the patcher executes patches sorted by name, so names are never "
-        "translated, keeping the execution order identical to upstream). "
-        "Setting keys, brand names, internal errors and logs stay in English.",
-        "- Twitch: patch descriptions and the patch settings UI are "
-        "translated directly in the source copy.",
+        "The KakaoTalk patches have moved to Ayufa/ayufa-patches "
+        "(https://github.com/Ayufa/ayufa-patches).",
         "",
         "## Build info",
         "",
-        f"- Piko (crimera/piko x-lite) base: {metadata.get('piko_commit')}",
-        f"- Twitch (ryykitty/twitch-patched) base: "
-        f"v{metadata.get('twitch_base_version')}",
         f"- Patcher-Version: "
         f"{summary.get('manifest', {}).get('Patcher-Version')} "
         "(Morphe Patcher 2.6.0 or later is required to apply this bundle)",

@@ -73,7 +73,7 @@ Twitch 側には、本家に無い Ayufa の独自パッチ「Ayufa: Startup tab
 
 ## KakaoTalk 側: Ayufa/ayufa-patches へ移行（2026-12-08）
 
-本家 AmpleReVanced/revanced-patches が KakaoTalk パッチを削除したため、保持していたコピー（X 側と同じ addresources 方式で、設定 UI の日本語リソース追加＋パッチ説明の翻訳を行っていたもの）は [Ayufa/ayufa-patches](https://github.com/Ayufa/ayufa-patches) へ移行し、このバンドルでの収録と翻訳は v1.9.0 で終了しました（経緯は `docs/UPSTREAM.md` の「KakaoTalk 側: Ayufa/ayufa-patches へ移行」参照）。移行先では、パッチ説明は本家の英語原文に戻し、設定 UI の文字列は端末／アプリの言語に自動で追随する形（英語・日本語・韓国語）で収録しています。
+KakaoTalk パッチのコピー（X 側と同じ addresources 方式で、設定 UI の日本語リソース追加＋パッチ説明の翻訳を行っていたもの）は [Ayufa/ayufa-patches](https://github.com/Ayufa/ayufa-patches) へ移行し、このバンドルでの収録と翻訳は v1.9.0 で終了しました（経緯は `docs/UPSTREAM.md` の「KakaoTalk 側: Ayufa/ayufa-patches へ移行」参照）。移行先では、パッチ説明は英語原文に戻し、設定 UI の文字列は端末／アプリの言語に自動で追随する形（英語・日本語・韓国語）で収録しています。
 
 ## 表記の方針
 
