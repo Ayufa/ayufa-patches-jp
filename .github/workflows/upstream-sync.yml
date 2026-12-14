@@ -30,6 +30,9 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Monitor NewX compatibility across Piko branches
+        run: python3 scripts/check_piko_newx_versions.py
+
       - name: Skip while a sync PR is awaiting review
         id: pending
         env:
@@ -45,7 +48,7 @@ jobs:
 
       - name: Test synchronization safeguards
         if: steps.pending.outputs.pending != 'true'
-        run: python3 -m unittest discover -s scripts -p 'test_sync_piko_upstream.py' -v
+        run: python3 -m unittest discover -s scripts -p 'test_*piko*.py' -v
 
       - name: Fetch and merge Piko x-lite changes
         if: steps.pending.outputs.pending != 'true'

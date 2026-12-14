@@ -26,6 +26,8 @@
   - Piko 設定 UI の文字列: 本家には日本語リソースが無いため、`sources/piko/patches/src/main/resources/addresources/values-ja-rJP/newx/strings.xml`（全486件）を実ファイルとして保持します。
   - Morphe の一覧に表示されるパッチ説明: パッチ宣言（Kotlin ソース）の中の `description` を日本語に書き換えています（全51件）。`name` は本家の英語名のままです（絶対ルール。v1.2.0 では名前も日本語化していましたが、実行順序が変わって実機で失敗したため v1.2.1 で英語名に戻しました）。方針は `docs/LOCALIZATION.md`。
 - 取り込み手順（本家 `x-lite` のみが対象）:
+  - 同じ週次workflowの前段で `scripts/check_piko_newx_versions.py` が本家 `x-lite` / `main` / `dev` の `COMPATIBILITY_NEW_X` を読み、各ブランチの最上位対象と差をActionsの実行サマリーに表示します。`main` / `dev` に `x-lite` より新しい対象があればレビュー警告を出します。
+  - この監視は版数宣言の比較のみで、`main` / `dev` のコードは同期しません。対応対象の追加だけで互換性を宣言せず、実装とAyufa独自拡張の差分を確認してから別途移植します。
   1. `.github/workflows/upstream-sync.yml` が毎週月曜 06:17 UTC（日本時間 15:17）に本家を読み取り専用で確認します。手動実行もできます。
   2. `scripts/sync_piko_upstream.py` が記録済みベースからの差分だけを三者適用します。除外対象（Instagram／旧 Twitter 向け）をコピーへ含めず、`patches-list.json` からNewXのパッチ一覧を更新します。既存の公開順は保ち、新しいパッチは上流一覧の順で末尾に加えます。
   3. 差分があればこのリポジトリに draft PR を作成します。未処理の同期PRがある間は次回の確認をスキップし、翻訳レビュー中のブランチを上書きしません。自動マージやリリースはしません。PRで日本語訳とAyufa独自拡張を確認し、`Release` workflowを `publish_release=false` で実行してからマージします。
