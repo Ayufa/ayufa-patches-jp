@@ -117,7 +117,7 @@ def prepare_build_tree(piko_directory: Path) -> None:
         _remove_tree(resources_root / package)
 
     extensions = piko_directory / "extensions"
-    for extension in ("instagram", "twitter"):
+    for extension in ("all", "instagram", "twitter"):
         _remove_tree(extensions / extension)
 
     # A source-owned list would be stale and could accidentally describe a
