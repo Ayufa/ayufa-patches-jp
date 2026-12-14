@@ -1,29 +1,15 @@
 #!/usr/bin/env python3
-"""Verify a combined Ayufa Patches JP bundle (.mpp).
+"""Verify an Ayufa Patches JP bundle (.mpp).
 
-Checks that the single bundle really contains both patch sets:
+Checks that the bundle contains the X (NewX) patch set:
 
-- bundle structure: patch classes dex plus all three extension
-  payloads (newx, shared, lurk) and the resource sets (addresources
-  with the Japanese settings resources, lurk/strings/ja.json,
-  compiled Hermes runtimes kick/chat.hbc, twitch/chat.hbc,
-  twitch/delayed.hbc).
+- bundle structure: patch classes dex plus extension payloads
+  (newx, shared) and the Japanese settings resources under addresources.
 - MANIFEST metadata points at this project and carries a
   Patcher-Version.
-- patch inventory: since v1.2.0 the bundle ships upstream's patches
-  individually again (no umbrella patches). When a patches-list.json
-  from the build is given, it must contain exactly the patches of the
-  two source copies -- 51 for X (com.twitter.android) and 156 for
-  Lurk (Twitch 67, Kick 44, Rumble 45).
-  Since v1.2.1 the patch NAMES are upstream's English names, never
-  translated: the Morphe patcher executes patches sorted by name, so
-  translated names changed the execution order versus upstream and
-  broke patches on device (see docs/UPSTREAM.md). Only descriptions
-  and in-app UI strings are Japanese, so every listed description
-  must contain Japanese text. Every listed name must also be present
-  in classes.dex. When upstream adds/removes/renames a patch, update
-  EXPECTED_PATCHES together with the source copies (see
-  docs/UPSTREAM.md).
+- patch inventory: 51 patches for X (com.twitter.android).
+  Patch NAMES stay upstream English; only descriptions and in-app UI
+  strings are Japanese.
 
 Writes a bundle-summary.json next to the bundle and exits non-zero
 when any check fails.

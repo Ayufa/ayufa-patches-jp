@@ -1,9 +1,8 @@
 # 本家への追従方法（ayufa-patches-jp）
 
-このリポジトリは、次の2つの本家プロジェクトのパッチを1つの `.mpp` バンドルにまとめた日本語化プロジェクトです。
+このリポジトリは、本家プロジェクトのパッチを日本語化した `.mpp` バンドルをビルドするプロジェクトです。
 
 - X 側: [crimera/piko](https://github.com/crimera/piko) の `x-lite` ブランチ（NewX）。ビルダーの系譜は [crimera/piko-newx](https://github.com/crimera/piko-newx)。
-- Lurk 側: [jordanwoodson/lurk-morphe-patches](https://github.com/jordanwoodson/lurk-morphe-patches)（Twitch・Kick・Rumble、ベースは v1.25.1）。
 
 いずれも「本家をクローンし、言語だけを日本語にする」方式です。翻訳済みソースのコピーをこのリポジトリに保持し、ビルドはそのコピーをそのままビルドするだけです（v1.2.0 で統一。経緯は後述）。本家には迷惑をかけないため、次のルールを絶対とします。
 
@@ -16,8 +15,8 @@
 
 ## 共通: 翻訳済みソースのコピーを保持
 
-- 本家のソースツリーをコピーし、表示文字列を日本語化した状態で保持します（X 側は `sources/piko/`、Lurk 側は `sources/lurk/`）。コピー元の本家コミットは各コピーの記録ファイル（X 側: `sources/piko/UPSTREAM_BASE.md`、Lurk 側: `sources/lurk/UPSTREAM_BASE.md`）に残します。
-- ビルド（`build_combined.py`）は、X 側のコピー（Piko ツリー）をビルドホストとして使い捨てディレクトリへコピーし、Lurk 側のコピーを注入して1つの `.mpp` をビルドします。ビルド時に本家をクローンすることはありません。また、パッチの追加・統合・改名などの「仕掛け」は一切しません。本家のパッチがそのまま、機能ごとに Morphe の一覧へ出ます。
+- 本家のソースツリーをコピーし、表示文字列を日本語化した状態で保持します（X 側は `sources/piko/`）。コピー元の本家コミットは記録ファイル（`sources/piko/UPSTREAM_BASE.md`）に残します。
+- ビルド（`build_combined.py`）は、X 側のコピー（Piko ツリー）をビルドホストとして使い捨てディレクトリへコピーし、1つの `.mpp` をビルドします。ビルド時に本家をクローンすることはありません。また、パッチの追加・統合・改名などの「仕掛け」は一切しません。本家のパッチがそのまま、機能ごとに Morphe の一覧へ出ます。
 - 本家のバージョンタグはこのリポジトリには取り込みません。このリポジトリのバージョニングは独立です（後述）。
 
 ## X 側（Piko / NewX）: sources/piko/
@@ -35,17 +34,6 @@
   6. `sources/piko/UPSTREAM_BASE.md` のベースコミットを更新します。コミットは規約型 `i18n` を使います。
 - 例外（常時有効の拡張）: 本家パッチ「NewX: Inline download button」には、v1.6.0 で Ayufa 側の拡張として「カードで参照された動画のダウンロード対応」を常時組み込んでいます（本人の指示。新規パッチや設定項目にはしない）。ポスト本体のメディア一覧にはカード（unified card）内の動画が含まれず、本家のままではダウンロードボタンが出ません。実装は、CanonicalPost の `legacyCard` → LegacyCard の `bindings` → `unified_card` バインディングの UnifiedCardValue が保持する生 JSON（rawJson）をたどり、その中の media_entities（video_info の mp4 バリアント）からダウンロード項目を組み立てるものです。モデル解決は `sources/piko/patches/.../newx/models/PostModels.kt` の `ResolvedNewXCardModels`（フィールドは各モデルの toString ラベルから解決）、ブリッジ注入は `InlineDownloadButtonPatch.kt` の `getPostCard` / `getCardBindings` / `getBindingKey` / `getBindingValue` / `getUnifiedCardRawJson`、JSON の解析と項目化は拡張 `InlineDownloadButton.java` の `cardDownloadItems` です。パッチ説明文の「カードで参照された動画もダウンロードできます。」の一文もこの拡張に伴う Ayufa 側の追記です。本家の取り込みでこの拡張を削除したり設定項目化したりしないでください。対象ファイル（PostModels.kt / InlineDownloadButtonPatch.kt / InlineDownloadButton.java）で競合が出たら、翻訳行の競合として自動解消せず、中止して報告してください。本家が同等機能を実装したら、その時点で本人に報告して扱いを決めます。検証テストは `sources/piko/extensions/newx/src/test/.../InlineDownloadButtonTest.java` の card 系テストです。
 - 例外（常時有効の拡張）: 同じパッチには、v1.7.0 で Ayufa 側の拡張として「ライブ配信アーカイブ（ブロードキャスト・リプレイ）のダウンロード対応」も常時組み込んでいます（本人の指示。新規パッチや設定項目にはしない）。ブロードキャストのポストには mp4 バリアントが無く HLS プレイリスト（.m3u8）しかないため、本家のままではダウンロードボタンが出ません。実装は、拡張 `InlineDownloadButton.java` が添付メディアの HLS バリアントを検出（`isHlsVariant` / `isDownloadableVariant`。カード経由は対象外で従来どおり mp4 のみ）し、専用の転送 `HlsTransfer.java` がプレイリストを解析（`HlsPlaylist.java`）して最高帯域レンディションのセグメントを順に結合し、1つの TS ファイル（拡張子 ts、MIME video/mp2t）として保存するものです。転送は既存のダウンロード基盤に載せており、保存先フォルダ・ファイル名・通知・競合ポリシー・キャンセルの扱いは通常のダウンロードと同じです。断片化 MP4（EXT-X-MAP）と暗号化プレイリストは対象外で、失敗として扱います。エンジンのリトライでは途中から再開せず先頭からやり直します。パッチ側の合成述語（`InlineMediaPredicate.kt`）も HLS をダウンロード可能と数えるよう `isDownloadableVariant` を呼ぶ形に変えています。パッチ説明文の「ライブ配信のアーカイブもダウンロードできます。」の一文もこの拡張に伴う Ayufa 側の追記です。本家の取り込みでこの拡張を削除したり設定項目化したりしないでください。対象ファイル（InlineDownloadButton.java / InlineMediaPredicate.kt / NewXDownloadTransfer.java / NewXDownloader.java / HlsPlaylist.java / HlsTransfer.java）で競合が出たら、翻訳行の競合として自動解消せず、中止して報告してください。本家が同等機能を実装したら、その時点で本人に報告して扱いを決めます。検証テストは `sources/piko/extensions/newx/src/test/.../HlsPlaylistTest.java` と `InlineDownloadButtonTest.java` の broadcast 系テストです。
-
-## Lurk 側（Twitch・Kick・Rumble）: sources/lurk/
-
-- 本家 [jordanwoodson/lurk-morphe-patches](https://github.com/jordanwoodson/lurk-morphe-patches) の `main` ブランチから、パッチ定義・リソース・Hermes ランタイム JS・拡張機能・翻訳検証スクリプトを `sources/lurk/` にコピーし、日本語リソース（`lurk/strings/ja.json`）の追加と全156パッチの `description` 翻訳を保持します（ベースは `sources/lurk/UPSTREAM_BASE.md` に記録）。
-- 取り込み手順（本家 `main` のみが対象。書き込みは一切しない）:
-  1. 本家を読み取り専用で取得する（浅いクローン、または push URL を無効化したリモートからの fetch）。
-  2. 本家の変更を `sources/lurk/` へ反映する（差分適用／手作業マージ）。
-  3. 新しい設定 UI 文字列が増えたら `python3 sources/lurk/tests/shared/test_strings.py --update` で `ja.json` にキーを追加し、日本語訳を記入して `test_strings.py` を通す。
-  4. パッチの追加・削除・改名や説明変更があれば、説明のみ日本語訳を反映し（パッチ名は絶対に翻訳しない）、`scripts/verify_bundle.py` の `EXPECTED_PATCHES` を更新する。
-  5. `sources/lurk/UPSTREAM_BASE.md` の tag / commit を更新する。
-- 旧 `sources/twitch/`（`ryykitty/twitch-patched`）は 2026-12-14 に Lurk へ置き換えて削除しました。
 
 ## LINE 側: 収録終了（2026-11-26）
 
@@ -96,9 +84,6 @@ v1.1.0〜v1.1.1 では、Morphe の一覧を「アプリごとに1パッチ」�
 - ビルドツリーの X 側 `patches/src/main/kotlin/app/crimera/patches/newx/utils/InstallAvailability.kt` の `PatchContext<*>` を `PatchContext` へ書き換える（`build_combined.py` の `_adapt_piko_patch_context`、件数アサート付き）。patcher 2.4.0 で `PatchContext` が非ジェネリック化されたため、上記のパッチャー固定（2.6.0）に伴い、Piko 本家のユーティリティ（`unsupportedOnMount`、NewX の各パッチから呼ばれる）のジェネリック境界 `<C : PatchContext<*>>` が解決できず、:patches のコンパイル全体が失敗する。当該トークンの使用は Piko／Twitch 両コピー全体でこの1件のみ。本人の承認済み（2026-11-28）。Piko 本家が patcher 2.4 以降へ適応したら（本家コードがそのままコンパイルできるようになったら）撤去する（トークンが消えるとアサートでビルドが止まるので検出できる）。
 - ビルドツリーへコピーした X 側の `patches-list.json`（本家自身の古いもの）を削除する（このビルドで生成した一覧だけを成果物にするため）。
 - 生成された `patches-list.json` の X 分の並びを、本家 piko-newx の公開リストの順序に並べ替える（Morphe Gradle プラグインは名前順で出力するため、そのままだと公開アセットの並びが本家と異なる。パッチャーは実行時に名前順でソートするので動作には無関係で、見た目を本家に合わせるだけの適応。並べ替えは `build_combined.py` の `reorder_patches_list`）。
-- `sources/lurk/extensions/shared/` を `extensions/lurk/` としてビルドツリーへ注入する（Piko 側が既に `extensions/shared/` を持つため）。合わせて `extensions/lurk/build.gradle.kts` から `extension { ... }` ブロックを取り除き、`compileOnly(libs.okhttp)` を `compileOnly("com.squareup.okhttp3:okhttp:4.12.0")` に書き換える。またビルドツリー内の `io/github/jordanwoodson/patches/shared/Extensions.kt` の `"extensions/shared.mpe"` を `"extensions/lurk.mpe"` に書き換える（件数アサート付き）。
-- `sources/lurk/patches/src/main/runtime/{kick,twitch}/*.js` をピン留めされた `hermes-compiler@260318099.0.4`（SHA-256 検証付き）でコンパイルし、`patches/src/main/resources/{kick/chat,twitch/chat,twitch/delayed}.{hbc,json}` として配置する。
-- `extensions/proguard-rules.pro` に `-keep class io.github.jordanwoodson.**` を追加する（Lurk 拡張のクラス名参照を守るため）。
 - `patches/build.gradle.kts` の `about` ブロック（バンドル名・説明・配布元・作者・ライセンス）を、このプロジェクトの値に書き換える。
 - バージョンは `gradle.properties` の `version` を、このリポジトリのリリースバージョンに設定する。
 

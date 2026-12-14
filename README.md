@@ -8,7 +8,7 @@
 
 X（旧Twitter）の [Morphe](https://morphe.software/) パッチを収録した、**非公式の日本語化バンドル（`.mpp`）** です。
 
-X 向けに `crimera/piko`（NewX）を本家プロジェクトからクローンして言語だけを日本語にした翻訳済みソースのコピーとして同梱しています（LINE は本家が公式に日本語対応したため v1.8.0 で、KakaoTalk は [Ayufa/ayufa-patches](https://github.com/Ayufa/ayufa-patches) へ移行したため v1.9.0 で、Lurk 系パッチ（Twitch / Kick / Rumble）も独自パッチ移行に伴い収録を終了しました）。
+X 向けに `crimera/piko`（NewX）を本家プロジェクトからクローンして言語だけを日本語にした翻訳済みソースのコピーとして同梱しています（LINE は本家が公式に日本語対応したため v1.8.0 で、KakaoTalk は [Ayufa/ayufa-patches](https://github.com/Ayufa/ayufa-patches) へ移行したため v1.9.0 で収録を終了しました）。
 
 | 対象アプリ | パッチの出どころ | 日本語化の方式 |
 | --- | --- | --- |
@@ -27,9 +27,9 @@ Morphe Patcher 2.6.0 以上が必要です。再署名したアプリでは Goog
 ## 使い方
 
 1. 上のボタンから Morphe にこのリポジトリをパッチソースとして追加します。
-2. 対応バージョンの X・Twitch・Kick・Rumble 公式 APK / APKM を選び、使いたいパッチを選択して適用・インストールします。
+2. 対応バージョンの X 公式 APK / APKM を選び、使いたいパッチを選択して適用・インストールします。
 
-[Releases](https://github.com/Ayufa/ayufa-patches-jp/releases) に `.mpp` パッチバンドル（`patches-<バージョン>.mpp`）と `patches-list.json`（収録パッチ一覧）が含まれます。端末／アプリの言語が日本語の場合に、日本語化した部分が日本語で表示されます（Lurk 設定は **詳細 › 言語** からも切り替えられます）。
+[Releases](https://github.com/Ayufa/ayufa-patches-jp/releases) に `.mpp` パッチバンドル（`patches-<バージョン>.mpp`）と `patches-list.json`（収録パッチ一覧）が含まれます。端末／アプリの言語が日本語の場合に、日本語化した部分が日本語で表示されます。
 
 ## 仕組み
 
@@ -59,17 +59,16 @@ Morphe Patcher 2.6.0 以上が必要です。再署名したアプリでは Goog
 
 ## 本家への配慮
 
-- 本家リポジトリ（crimera/piko、crimera/piko-newx、jordanwoodson/lurk-morphe-patches、ryykitty/twitch-patched、andrewliang25/morphe-patches、AmpleReVanced/revanced-patches）への書き込みは一切しません。本家は読み取り専用（fetch／clone のみ）で参照します。
+- 本家リポジトリ（crimera/piko、crimera/piko-newx、ryykitty/twitch-patched、andrewliang25/morphe-patches、AmpleReVanced/revanced-patches）への書き込みは一切しません。本家は読み取り専用（fetch／clone のみ）で参照します。
 - クレジットとライセンスは本家に従います（GPL-3.0。本家の NOTICE にある Morphe の名称制限もそのまま保持しています）。
 
 ## ライセンス
 
-[GPL-3.0](LICENSE)。本家および上流プロジェクトの帰属表示は [NOTICE](NOTICE) と `sources/` 内の各ファイルに保持しています。このプロジェクトは X、Twitch、Kick、Rumble、Morphe の各プロジェクトとは無関係です。
+[GPL-3.0](LICENSE)。本家および上流プロジェクトの帰属表示は [NOTICE](NOTICE) と `sources/` 内の各ファイルに保持しています。このプロジェクトは X、Morphe の各プロジェクトとは無関係です。
 
 # Credits
 
 - [crimera](https://github.com/crimera) - Piko / piko-newx 本家
-- [jordanwoodson](https://github.com/jordanwoodson) - Lurk（lurk-morphe-patches）本家
 - [ryykitty](https://github.com/ryykitty) - twitch-patched 本家（旧 Twitch パッチ）
 - [andrewliang25](https://github.com/andrewliang25) - morphe-patches（LINE パッチ）本家
 - [AmpleReVanced](https://github.com/AmpleReVanced) - revanced-patches（KakaoTalk パッチ）本家

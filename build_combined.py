@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Build the combined Ayufa Patches JP bundle (one .mpp).
+"""Build the Ayufa Patches JP bundle (one .mpp).
 
-Both patch sets are kept in this repository as translated source
-copies (the "clone upstream + translate only" model, v1.2.0+):
+The patch set is kept in this repository as a translated source
+copy (the "clone upstream + translate only" model, v1.2.0+):
 
 - sources/piko: a copy of upstream crimera/piko (branch ``x-lite``,
   stripped to the NewX patch set) with the Japanese strings applied
@@ -12,38 +12,25 @@ copies (the "clone upstream + translate only" model, v1.2.0+):
   English: the patcher executes patches sorted by name, so names are
   never translated). The upstream base commit is recorded in
   sources/piko/UPSTREAM_BASE.md.
-- sources/lurk: a translated source copy of jordanwoodson/lurk-morphe-patches
-  (Twitch, Kick and Rumble), with Japanese UI strings added at
-  lurk/strings/ja.json and all patch descriptions translated in-tree
-  (patch names stay upstream English). The upstream base commit and
-  tag are recorded in sources/lurk/UPSTREAM_BASE.md.
 
 The build itself adds no patch machinery of its own:
 
 1. Copy sources/piko into a temporary directory (it is the build
    host: a full Piko tree with the Morphe Gradle plugin).
 2. Pin the Morphe patcher version in the temporary tree's version
-   catalog (see _override_patcher_version). The pin to 2.6.0 was
-   introduced for the former KakaoTalk patch set and is retained:
-   the X/Lurk sets build against it. Accompanying that, rewrite
-   the host utility's one pre-2.4 generic PatchContext bound
+   catalog (see _override_patcher_version) and rewrite the host
+   utility's one pre-2.4 generic PatchContext bound
    (see _adapt_piko_patch_context).
 3. Report the Japanese translation coverage of the Piko settings UI
    (untranslated keys fall back to English at runtime).
-4. Inject the Lurk patch set from sources/lurk: patch sources,
-   patch resources (kick/, lurk/, rumble/), compiled Hermes runtime
-   bundles (kick/chat.hbc, twitch/chat.hbc, twitch/delayed.hbc), and
-   the extensions/lurk module (adapted from extensions/shared to
-   avoid colliding with Piko's extensions/shared).
-5. Rewrite the bundle metadata (name/description/source/author) in
+4. Rewrite the bundle metadata (name/description/source/author) in
    the temporary tree and set the bundle version.
-6. Run ``./gradlew clean buildAndroid`` and copy out
+5. Run ``./gradlew clean buildAndroid`` and copy out
    patches-<version>.mpp. A patches list is generated afterwards on a
    best-effort basis for verification/release metadata; the release
-   workflow fails if the list is missing (v1.1.0 shipped without one).
+   workflow fails if the list is missing.
 
-Upstream repositories are only ever read (fetched / merged into the
-source copies by the daily sync), never written. All build-time
+Upstream repositories are only ever read, never written. All build-time
 adaptations happen inside the throwaway build tree.
 """
 
@@ -146,73 +133,6 @@ def _copy_tree(source: Path, destination: Path) -> None:
     print(f"Copied tree: {source} -> {destination}")
 
 
-def _strip_extension_dsl(build_file: Path) -> None:
-    """Remove the Morphe plugin 2.0.0 ``extension { ... }`` block.
-
-    The Twitch extension build file was written for app.morphe.patches
-    plugin 2.0.0, where the .mpe output name is declared explicitly.
-    The Piko build tree uses plugin 1.3.4, which derives the name from
-    the module path instead (extensions/twitch -> extensions/twitch.mpe,
-    the same value), and does not know the block. The block is flat
-    (no nested braces), so a line-based removal is exact.
-    """
-    lines = build_file.read_text(encoding="utf-8").splitlines(keepends=True)
-    kept: list[str] = []
-    removed = 0
-    index = 0
-    while index < len(lines):
-        if lines[index].strip() == "extension {":
-            end = index + 1
-            while end < len(lines) and lines[end].strip() != "}":
-                end += 1
-            if end >= len(lines):
-                raise ValueError(f"Unterminated extension block in {build_file}")
-            removed += 1
-            index = end + 1
-            # Swallow one following blank line to keep the file tidy.
-            if index < len(lines) and lines[index].strip() == "":
-                index += 1
-            continue
-        kept.append(lines[index])
-        index += 1
-    if removed != 1:
-        raise ValueError(
-            f"Expected exactly one extension block in {build_file}, removed {removed}"
-        )
-    build_file.write_text("".join(kept), encoding="utf-8")
-    print(f"Adapted {build_file}: removed extension {{}} block")
-
-
-# Packages of the injected extensions whose classes are referenced
-# from patches by class-name strings and therefore need an explicit
-# keep in the extension R8 step.
-_PROGUARD_KEEPS = (
-    "io.github.jordanwoodson",
-)
-
-
-def _append_proguard_keep(piko_directory: Path) -> None:
-    """Keep the injected extension classes in the extension R8 step.
-
-    The Piko tree's extensions/proguard-rules.pro only keeps
-    app.morphe.**, app.revanced.** and com.google.**. The Lurk
-    extension lives in io.github.jordanwoodson.**, so it needs an
-    explicit keep. Idempotent: each keep is appended only when its
-    package is not mentioned yet.
-    """
-    rules = piko_directory / "extensions" / "proguard-rules.pro"
-    text = rules.read_text(encoding="utf-8")
-    for package in _PROGUARD_KEEPS:
-        if package not in text:
-            keep = f"-keep class {package}.** {{\n  *;\n}}\n"
-            text = text.rstrip("\n") + "\n\n" + keep
-    rules.write_text(text, encoding="utf-8")
-    print(
-        "Adapted extensions/proguard-rules.pro: keep "
-        + " and ".join(f"{package}.**" for package in _PROGUARD_KEEPS)
-    )
-
-
 def _rewrite_about_block(piko_directory: Path) -> None:
     """Point the bundle metadata (MANIFEST) at the combined project.
 
@@ -275,182 +195,6 @@ def prepare_build_tree(piko_directory: Path) -> None:
     if stale_list.exists():
         stale_list.unlink()
         print("Removed stale patches-list.json from the build tree")
-
-
-def _adapt_lurk_extension_build(build_file: Path) -> None:
-    """Adapt Lurk's extensions/shared/build.gradle.kts for the Piko host tree."""
-    _strip_extension_dsl(build_file)
-    text = build_file.read_text(encoding="utf-8")
-    old_dep = "compileOnly(libs.okhttp)"
-    count = text.count(old_dep)
-    if count != 1:
-        raise ValueError(
-            f"Expected 1 occurrence of {old_dep!r} in {build_file}, found {count}"
-        )
-    text = text.replace(
-        old_dep, f'compileOnly("{LURK_OKHTTP_COORDINATE}")'
-    )
-    build_file.write_text(text, encoding="utf-8")
-    print(f"Adapted {build_file}: pinned okhttp coordinate")
-
-
-def _adapt_lurk_extension_path(piko_directory: Path) -> None:
-    """Point Lurk's SHARED_EXTENSION constant at extensions/lurk.mpe.
-
-    The Piko build host already owns extensions/shared (extensions/shared.mpe),
-    so Lurk's extension is injected as extensions/lurk (extensions/lurk.mpe).
-    """
-    target = (
-        piko_directory
-        / "patches"
-        / "src"
-        / "main"
-        / "kotlin"
-        / "io"
-        / "github"
-        / "jordanwoodson"
-        / "patches"
-        / "shared"
-        / "Extensions.kt"
-    )
-    text = target.read_text(encoding="utf-8")
-    old_val = '"extensions/shared.mpe"'
-    count = text.count(old_val)
-    if count != 1:
-        raise ValueError(
-            f"Expected 1 occurrence of {old_val!r} in {target}, found {count}"
-        )
-    target.write_text(
-        text.replace(old_val, '"extensions/lurk.mpe"'), encoding="utf-8"
-    )
-    print("Adapted Extensions.kt: extensions/shared.mpe -> extensions/lurk.mpe")
-
-
-def _resolve_hermes_compiler(family: int, temp_root: Path) -> tuple[Path, str, str]:
-    """Return (hermesc binary path, compiler version, binary sha256)."""
-    version = _HERMES_VERSIONS[family]
-    folder = {
-        "Linux": "linux64-bin",
-        "Darwin": "osx-bin",
-        "Windows": "win64-bin",
-    }[platform.system()]
-    install_dir = temp_root / f"hermes-compiler-{family}"
-    install_dir.mkdir(parents=True, exist_ok=True)
-    subprocess.run(
-        [
-            "npm",
-            "install",
-            "--no-save",
-            "--no-audit",
-            "--no-fund",
-            "--prefix",
-            str(install_dir),
-            f"hermes-compiler@{version}",
-        ],
-        check=True,
-    )
-    package_file = install_dir / "node_modules" / "hermes-compiler" / "package.json"
-    package = json.loads(package_file.read_text(encoding="utf-8"))
-    if (
-        package.get("name") != "hermes-compiler"
-        or package.get("version") != version
-        or package.get("repository", {}).get("url")
-        != "git+ssh://git@github.com/facebook/hermes.git"
-    ):
-        raise ValueError(f"Unexpected hermes-compiler package provenance: {package}")
-    binary = (
-        package_file.parent
-        / "hermesc"
-        / folder
-        / ("hermesc.exe" if platform.system() == "Windows" else "hermesc")
-    )
-    compiler_sha256 = hashlib.sha256(binary.read_bytes()).hexdigest()
-    expected_sha256 = _HERMES_SHA256[family][folder]
-    if compiler_sha256 != expected_sha256:
-        raise ValueError(
-            f"{binary} has SHA-256 {compiler_sha256}, expected {expected_sha256}"
-        )
-    banner = subprocess.check_output([str(binary), "-version"], text=True)
-    if not re.search(rf"HBC bytecode version:\s*{family}\b", banner):
-        raise ValueError(f"Hermes compiler bytecode family mismatch: {banner!r}")
-    return binary, version, compiler_sha256
-
-
-def compile_lurk_hermes_runtimes(piko_directory: Path, temp_root: Path) -> None:
-    """Compile Lurk's JS runtimes into .hbc/.json resources in the build tree."""
-    runtime_root = LURK_SOURCES / "patches" / "src" / "main" / "runtime"
-    resources_root = piko_directory / "patches" / "src" / "main" / "resources"
-    js_files = sorted(runtime_root.rglob("*.js"))
-    if not js_files:
-        raise FileNotFoundError(f"No Hermes runtime JS files found in {runtime_root}")
-
-    compilers: dict[int, tuple[Path, str, str]] = {}
-    for source in js_files:
-        relative = source.relative_to(runtime_root)
-        app = relative.parts[0]
-        if app in ("kick", "twitch"):
-            family = 99
-        else:
-            raise ValueError(f"Unknown Lurk Hermes runtime family: {relative}")
-        if family not in compilers:
-            compilers[family] = _resolve_hermes_compiler(family, temp_root)
-        binary, version, compiler_sha256 = compilers[family]
-
-        output = resources_root / relative.with_suffix(".hbc")
-        output.parent.mkdir(parents=True, exist_ok=True)
-        subprocess.run(
-            [str(binary), "-O", "-emit-binary", "-out", str(output), str(source)],
-            check=True,
-        )
-        data = output.read_bytes()
-        if (
-            len(data) < 32
-            or data[:8] != bytes.fromhex("c61fbc03c103191f")
-            or struct.unpack_from("<I", data, 8)[0] != family
-        ):
-            raise ValueError(f"Emitted HBC header mismatch for {output}")
-        meta = {
-            "format": 1,
-            "version": family,
-            "compiler": version,
-            "compilerRepository": "https://github.com/facebook/hermes",
-            "compilerSha256": compiler_sha256,
-            "sourceSha256": hashlib.sha256(source.read_bytes()).hexdigest(),
-            "bytecodeSha256": hashlib.sha256(data).hexdigest(),
-        }
-        output.with_suffix(".json").write_text(
-            json.dumps(meta, sort_keys=True) + "\n", encoding="utf-8"
-        )
-        print(f"Compiled Lurk Hermes runtime: {relative} -> {output.name}")
-
-
-def inject_lurk_sources(piko_directory: Path, temp_root: Path) -> None:
-    """Copy the Lurk patch set from sources/lurk into the build tree."""
-    subprocess.run(
-        ["python3", str(LURK_SOURCES / "tests" / "shared" / "test_strings.py")],
-        check=True,
-    )
-    patches_main = LURK_SOURCES / "patches" / "src" / "main"
-    _copy_tree(
-        patches_main / "kotlin" / "io",
-        piko_directory / "patches" / "src" / "main" / "kotlin" / "io",
-    )
-    for resource_dir in ("kick", "lurk", "rumble"):
-        _copy_tree(
-            patches_main / "resources" / resource_dir,
-            piko_directory / "patches" / "src" / "main" / "resources" / resource_dir,
-        )
-    compile_lurk_hermes_runtimes(piko_directory, temp_root)
-    _copy_tree(
-        LURK_SOURCES / "extensions" / "shared",
-        piko_directory / "extensions" / "lurk",
-    )
-    _adapt_lurk_extension_build(
-        piko_directory / "extensions" / "lurk" / "build.gradle.kts"
-    )
-    _adapt_lurk_extension_path(piko_directory)
-    _append_proguard_keep(piko_directory)
-    _rewrite_about_block(piko_directory)
 
 
 # The Morphe patcher version the combined build pins in the build
@@ -559,41 +303,6 @@ def set_project_version(piko_directory: Path, version: str) -> None:
 
     lines[version_indexes[0]] = f"version = {version}\n"
     properties_path.write_text("".join(lines), encoding="utf-8")
-
-
-def lurk_base_info() -> tuple[str, str]:
-    """Return (tag, commit) of the upstream lurk-morphe-patches base."""
-    text = LURK_BASE_FILE.read_text(encoding="utf-8")
-    tag_match = re.search(r"^- tag:\s*(\S+)\s*$", text, re.M)
-    commit_match = re.search(r"^- commit:\s*([0-9a-f]{40})\s*$", text, re.M)
-    if not tag_match or not commit_match:
-        raise ValueError(f"Missing tag or commit in {LURK_BASE_FILE}")
-    return tag_match.group(1), commit_match.group(1)
-
-
-def get_lurk_supported_versions() -> dict[str, list[str]]:
-    """Return supported app versions for Twitch, Kick and Rumble from Lurk."""
-    result: dict[str, list[str]] = {}
-    for app in ("twitch", "kick", "rumble"):
-        constants = (
-            LURK_SOURCES
-            / "patches"
-            / "src"
-            / "main"
-            / "kotlin"
-            / "io"
-            / "github"
-            / "jordanwoodson"
-            / "patches"
-            / app
-            / "shared"
-            / "Constants.kt"
-        ).read_text(encoding="utf-8")
-        versions = sorted(set(re.findall(r'AppTarget\(version\s*=\s*"([^"]+)"\)', constants)))
-        if not versions:
-            raise ValueError(f"Could not find Lurk compatible app versions for {app}")
-        result[app] = versions
-    return result
 
 
 # The order of upstream crimera/piko-newx's published patches-list.json
