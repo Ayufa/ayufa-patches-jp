@@ -305,13 +305,10 @@ def set_project_version(piko_directory: Path, version: str) -> None:
     properties_path.write_text("".join(lines), encoding="utf-8")
 
 
-# The order of upstream crimera/piko-newx's published patches-list.json
-# (v3.73.0). The Morphe Gradle plugin emits the generated list sorted
-# by patch name instead; the generated X entries are reordered to
-# match upstream's published list so the released asset reads the
-# same. This is cosmetic only: the patcher sorts by name at runtime
-# regardless of the list order. Keep in sync with EXPECTED_X_ORDER in
-# scripts/verify_bundle.py.
+# Preserve the established NewX display order. The sync script keeps
+# surviving entries in this order and appends new upstream x-lite entries
+# in their source-list order. This is cosmetic only: the patcher sorts by
+# name at runtime. Keep in sync with EXPECTED_X_ORDER in verify_bundle.py.
 UPSTREAM_X_LIST_ORDER = [
     "NewX: Remove ads",
     "NewX: Disable blur effects",

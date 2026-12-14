@@ -1,0 +1,73 @@
+name: Upstream sync (Piko x-lite)
+
+on:
+  schedule:
+    # Weekly on Monday at 06:17 UTC (15:17 JST).
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: upstream-sync-piko-x-lite
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Check and prepare upstream sync
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Skip while a sync PR is awaiting review
+        id: pending
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          count="$(gh pr list --state open --head automation/sync-piko-x-lite --json number --jq 'length')"
+          if [ "$count" -gt 0 ]; then
+            echo "pending=true" >> "$GITHUB_OUTPUT"
+            echo "An upstream sync PR is already open; keeping its translation review intact." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "pending=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Test synchronization safeguards
+        if: steps.pending.outputs.pending != 'true'
+        run: python3 -m unittest discover -s scripts -p 'test_sync_piko_upstream.py' -v
+
+      - name: Fetch and merge Piko x-lite changes
+        if: steps.pending.outputs.pending != 'true'
+        run: python3 scripts/sync_piko_upstream.py
+
+      - name: Open draft review PR when changes exist
+        if: steps.pending.outputs.pending != 'true'
+        uses: peter-evans/create-pull-request@v7
+        with:
+          token: ${{ github.token }}
+          branch: automation/sync-piko-x-lite
+          delete-branch: true
+          commit-message: "chore: sync Piko x-lite upstream"
+          title: "chore: sync Piko x-lite upstream"
+          draft: true
+          body: |
+            `crimera/piko` の `x-lite` ブランチから読み取り専用で取り込んだ更新です。
+
+            **マージ前に確認してください:**
+            - 変更されたパッチ説明と設定文字列の日本語訳を確認・更新する。
+            - パッチ名は上流の英語名のままにする。
+            - Ayufa独自のカード動画／HLSアーカイブ対応が維持されていることを確認する。
+            - `Release` workflowを `publish_release=false` で実行し、ビルドと検証を通す。
+
+            このPRは自動マージもリリースもしません。競合が起きた場合は同期workflowが停止し、PRを作りません。

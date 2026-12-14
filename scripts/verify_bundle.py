@@ -33,12 +33,9 @@ JA_STRINGS_ENTRY = "addresources/values-ja-rJP/newx/strings.xml"
 # "Disable Sentry" patch), left the bundle together with the
 # KakaoTalk patch set in v1.9.0.
 EXPECTED_UNIVERSAL_PATCHES: set[str] = set()
-# The full listed patch inventory of the two source copies
-# (sources/piko @ 340dd02, sources/twitch @ v1.5.0 base). Patch names
-# are upstream's English names and are NEVER translated (the patcher
-# sorts execution by name; see docs/UPSTREAM.md). The X list is kept
-# in the exact order of upstream crimera/piko-newx v3.73.0's
-# published patches-list.json.
+# Expected NewX names are refreshed from the upstream x-lite
+# patches-list.json by scripts/sync_piko_upstream.py. Names stay in
+# upstream English because the patcher sorts execution by name.
 EXPECTED_PATCHES = {
     "com.twitter.android": {
         "NewX: Remove ads",
@@ -94,8 +91,8 @@ EXPECTED_PATCHES = {
         "NewX: Translator",
     },
 }
-# Upstream crimera/piko-newx v3.73.0's published patches-list.json
-# order for X (the generated list must keep this order).
+# Established NewX display order; the sync script appends new x-lite
+# names in source-list order and keeps this list aligned with build_combined.py.
 EXPECTED_X_ORDER = [
     "NewX: Remove ads",
     "NewX: Disable blur effects",
