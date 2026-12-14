@@ -39,18 +39,8 @@ from pathlib import Path
 EXPECTED_EXTENSIONS = {
     "extensions/newx.mpe",
     "extensions/shared.mpe",
-    "extensions/lurk.mpe",
 }
 JA_STRINGS_ENTRY = "addresources/values-ja-rJP/newx/strings.xml"
-LURK_JA_STRINGS_ENTRY = "lurk/strings/ja.json"
-EXPECTED_LURK_HERMES_ASSETS = {
-    "kick/chat.hbc",
-    "kick/chat.json",
-    "twitch/chat.hbc",
-    "twitch/chat.json",
-    "twitch/delayed.hbc",
-    "twitch/delayed.json",
-}
 # Named patches with no compatible packages that the bundle
 # legitimately contains. Currently none: the only one, upstream's
 # "Disable Sentry telemetry" (a dependency of the KakaoTalk
@@ -117,168 +107,6 @@ EXPECTED_PATCHES = {
         "NewX: Filter posts by keyword",
         "NewX: Translator",
     },
-    "com.kick.mobile": {
-        "Background audio",
-        "Black theme",
-        "Block update prompts",
-        "Chat filters",
-        "Chat search",
-        "Chat text size",
-        "Chat timestamps",
-        "Clean share links",
-        "Clone app",
-        "Default video quality",
-        "Disable analytics",
-        "Disable autoplay",
-        "Disable low latency",
-        "Don't save searches",
-        "Fill screen",
-        "Fix Back on Home",
-        "Fix chat replay",
-        "Guest chat",
-        "Hide Clips",
-        "Hide Home sections",
-        "Hide KICKs tipping",
-        "Hide chat highlights",
-        "Hide mature content warning",
-        "Hide rating prompt",
-        "Hide subscription upsells",
-        "Lurk icon",
-        "Lurk in account menu",
-        "Mute live ads",
-        "Player gestures",
-        "Refresh stream",
-        "Remove tracking permissions",
-        "Rename app",
-        "Show deleted messages",
-        "Show exact counts",
-        "Show video stats",
-        "Skip VOD ad sessions",
-        "Skip interval",
-        "Sleep timer",
-        "Startup tab",
-        "Stop host redirects",
-        "System navigation bar",
-        "Tabletop mode",
-        "Third-party badges",
-        "Third-party emotes",
-    },
-    "com.rumble.battles": {
-        "Audio interruptions",
-        "Background audio",
-        "Black theme",
-        "Block ads",
-        "Block update prompts",
-        "Chat filters",
-        "Chat timestamps",
-        "Clean share links",
-        "Clone app",
-        "Default playback speed",
-        "Default video quality",
-        "Disable analytics",
-        "Disable autoplay",
-        "Disable tracking SDKs",
-        "Don't save searches",
-        "Fill screen",
-        "Guest chat",
-        "Hide Create tab",
-        "Hide Home sections",
-        "Hide Join and Shop buttons",
-        "Hide Premium upsells",
-        "Hide Shorts",
-        "Hide chat clutter",
-        "Hide comments and related videos",
-        "Hide cookie notice",
-        "Hide premium-only videos",
-        "Hide tipping and Rants",
-        "Keep screen on while paused",
-        "Local Premium features",
-        "Lurk icon",
-        "Player gestures",
-        "Refresh stream",
-        "Remember playback speed",
-        "Remote control",
-        "Remove tracking permissions",
-        "Rename app",
-        "Resume videos when signed out",
-        "Show deleted messages",
-        "Show exact counts",
-        "Show video stats",
-        "Skip interval",
-        "Sleep timer",
-        "Startup tab",
-        "Tabletop mode",
-        "Video info while paused",
-    },
-    "tv.twitch.android.app": {
-        "Audio button in picture-in-picture",
-        "Auto-claim Drops",
-        "Auto-claim channel points",
-        "Avoid stitched ads",
-        "Background audio",
-        "Black theme",
-        "Block client ads",
-        "Block display ads",
-        "Block update prompts",
-        "Chat appearance",
-        "Chat filters",
-        "Chat overlay",
-        "Chat timestamps",
-        "Clean share links",
-        "Clone app",
-        "Compact chat",
-        "Compact stream info",
-        "Default video quality",
-        "Disable analytics",
-        "Disable autoplay",
-        "Disable low latency",
-        "Don't save searches",
-        "Download clips",
-        "Emote and badge info",
-        "Fill screen",
-        "Fix notifications",
-        "Fix startup hangs",
-        "Fix web page errors",
-        "Force ExoPlayer",
-        "Force landscape",
-        "Guest chat",
-        "Hide Bits tipping",
-        "Hide Clips",
-        "Hide Home sections",
-        "Hide chat header and input",
-        "Hide chat highlights",
-        "Hide content label",
-        "Hide cookie notice",
-        "Hide follow and notification buttons",
-        "Hide mature content warning",
-        "Hide player buttons",
-        "Hide subscription upsells",
-        "Highlight first-time chatters",
-        "Hold backspace",
-        "Hold for 2x speed",
-        "Keep Drops banner",
-        "Latency badge",
-        "Lurk icon",
-        "Mute live ads",
-        "Navigation bar",
-        "Player gestures",
-        "Playlist proxy",
-        "Refresh stream",
-        "Remove tracking permissions",
-        "Rename app",
-        "Show deleted messages",
-        "Show exact counts",
-        "Show video stats",
-        "Sleep timer",
-        "Startup tab",
-        "Tablet layout",
-        "Tabletop mode",
-        "Third-party badges",
-        "Third-party emotes",
-        "Use native player",
-        "VOD chapters",
-        "Watch without signing in",
-    },
 }
 # Upstream crimera/piko-newx v3.73.0's published patches-list.json
 # order for X (the generated list must keep this order).
@@ -343,12 +171,8 @@ EXPECTED_LISTED_COUNT = sum(
 # post dividers).
 DEX_CODE_MARKERS = [
     b"app/crimera/patches/newx",
-    b"io/github/jordanwoodson/patches/twitch",
-    b"io/github/jordanwoodson/patches/kick",
-    b"io/github/jordanwoodson/patches/rumble",
     b"newx.timeline.hide_post_dividers",
 ]
-LURK_EXTENSION_MARKER = b"io/github/jordanwoodson/extension"
 def fail(message: str, failures: list[str]) -> None:
     failures.append(message)
     print(f"FAIL: {message}")
@@ -422,38 +246,6 @@ def main() -> int:
             dex = b""
         summary["dex_bytes"] = len(dex)
 
-        lurk_ext = (
-            archive.read("extensions/lurk.mpe")
-            if "extensions/lurk.mpe" in names
-            else b""
-        )
-
-        missing_hermes = sorted(EXPECTED_LURK_HERMES_ASSETS - names)
-        if not missing_hermes:
-            ok(f"Lurk compiled Hermes assets present: {len(EXPECTED_LURK_HERMES_ASSETS)} files")
-        else:
-            fail(f"Lurk Hermes assets missing: {missing_hermes}", failures)
-
-        if LURK_JA_STRINGS_ENTRY in names:
-            lurk_ja = json.loads(archive.read(LURK_JA_STRINGS_ENTRY).decode("utf-8"))
-            lurk_screen_count = len(lurk_ja.get("screen", {}))
-            lurk_settings_count = len(lurk_ja.get("settings", {}))
-            lurk_total = lurk_screen_count + lurk_settings_count
-            if lurk_ja.get("language") == "日本語" and lurk_total >= 600:
-                ok(
-                    f"Lurk Japanese strings present: {lurk_total} "
-                    f"(screen {lurk_screen_count} + settings {lurk_settings_count})"
-                )
-            else:
-                fail(
-                    f"Lurk Japanese strings incomplete: language={lurk_ja.get('language')!r}, "
-                    f"total={lurk_total}",
-                    failures,
-                )
-            summary["lurk_ja_strings"] = lurk_total
-        else:
-            fail(f"Lurk Japanese strings missing: {LURK_JA_STRINGS_ENTRY}", failures)
-
         if JA_STRINGS_ENTRY in names:
             ja_xml = archive.read(JA_STRINGS_ENTRY).decode("utf-8")
             string_count = len(re.findall(r"<string\s+name=", ja_xml))
@@ -501,10 +293,6 @@ def main() -> int:
             ok(f"dex code marker present: {marker.decode()}")
         else:
             fail(f"dex code marker missing: {marker.decode()}", failures)
-    if LURK_EXTENSION_MARKER in lurk_ext:
-        ok("Lurk extension contains io/github/jordanwoodson/extension classes")
-    else:
-        fail("Lurk extension lacks io/github/jordanwoodson/extension classes", failures)
 
     listed: list[dict] = []
     if args.patches_list:
@@ -516,9 +304,6 @@ def main() -> int:
                 f"patches list contains {len(listed)} patches, "
                 f"expected exactly {EXPECTED_LISTED_COUNT} "
                 f"(X {len(EXPECTED_PATCHES['com.twitter.android'])} + "
-                f"Twitch {len(EXPECTED_PATCHES['tv.twitch.android.app'])} + "
-                f"Kick {len(EXPECTED_PATCHES['com.kick.mobile'])} + "
-                f"Rumble {len(EXPECTED_PATCHES['com.rumble.battles'])} + "
                 f"universal {len(EXPECTED_UNIVERSAL_PATCHES)})",
                 failures,
             )
@@ -591,15 +376,6 @@ def main() -> int:
     summary["newx_patch_count"] = sum(
         1 for p in listed if "com.twitter.android" in p["packages"]
     )
-    summary["twitch_patch_count"] = sum(
-        1 for p in listed if "tv.twitch.android.app" in p["packages"]
-    )
-    summary["kick_patch_count"] = sum(
-        1 for p in listed if "com.kick.mobile" in p["packages"]
-    )
-    summary["rumble_patch_count"] = sum(
-        1 for p in listed if "com.rumble.battles" in p["packages"]
-    )
 
     summary_path = (
         Path(args.summary)
@@ -611,12 +387,7 @@ def main() -> int:
         encoding="utf-8",
     )
     print(f"summary written: {summary_path}")
-    print(
-        f"patches: NewX (X) = {summary['newx_patch_count']}, "
-        f"Twitch = {summary['twitch_patch_count']}, "
-        f"Kick = {summary['kick_patch_count']}, "
-        f"Rumble = {summary['rumble_patch_count']}"
-    )
+    print(f"patches: NewX (X) = {summary['newx_patch_count']}")
 
     if failures:
         print(f"\n{len(failures)} check(s) FAILED")

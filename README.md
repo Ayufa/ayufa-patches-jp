@@ -6,25 +6,21 @@
 
 # ayufa-patches-jp（Ayufa Patches JP）
 
-X（旧Twitter）・Twitch・Kick・Rumble の [Morphe](https://morphe.software/) パッチを **1つのパッチバンドル（`.mpp`）にまとめた、非公式の日本語化バンドル** です。
+X（旧Twitter）の [Morphe](https://morphe.software/) パッチを収録した、**非公式の日本語化バンドル（`.mpp`）** です。
 
-X 向けには `crimera/piko`（NewX）、Twitch / Kick / Rumble 向けには `jordanwoodson/lurk-morphe-patches`（Lurk）を、それぞれ本家プロジェクトからクローンして言語だけを日本語にした翻訳済みソースのコピーとして同梱しています（従来の `ryykitty/twitch-patched` は Lurk へ置き換えました。LINE は本家が公式に日本語対応したため v1.8.0 で、KakaoTalk は [Ayufa/ayufa-patches](https://github.com/Ayufa/ayufa-patches) へ移行したため v1.9.0 で、それぞれ収録を終了しました）。
+X 向けに `crimera/piko`（NewX）を本家プロジェクトからクローンして言語だけを日本語にした翻訳済みソースのコピーとして同梱しています（LINE は本家が公式に日本語対応したため v1.8.0 で、KakaoTalk は [Ayufa/ayufa-patches](https://github.com/Ayufa/ayufa-patches) へ移行したため v1.9.0 で、Lurk 系パッチ（Twitch / Kick / Rumble）も独自パッチ移行に伴い収録を終了しました）。
 
 | 対象アプリ | パッチの出どころ | 日本語化の方式 |
 | --- | --- | --- |
 | X（`com.twitter.android`） | [crimera/piko](https://github.com/crimera/piko) の `x-lite` ブランチ（NewX） | 翻訳済みソースのコピー（`sources/piko/`）。設定UIの日本語リソース追加＋パッチ説明の翻訳（パッチ名は本家の英語名のまま） |
-| Twitch（`tv.twitch.android.app`）<br>Kick（`com.kick.mobile`）<br>Rumble（`com.rumble.battles`） | [jordanwoodson/lurk-morphe-patches](https://github.com/jordanwoodson/lurk-morphe-patches)（Lurk） | 翻訳済みソースのコピー（`sources/lurk/`）。Lurk 設定UIの日本語リソース追加（`lurk/strings/ja.json`）＋全156パッチの説明を翻訳（パッチ名は本家の英語名のまま） |
 
 パッチ本体の機能は各本家そのままです。本家へプルリクエストや Issue などの書き込みは一切しません（取り込みは読み取り専用の一方向のみ。詳しくは [docs/UPSTREAM.md](docs/UPSTREAM.md)）。
 
 ## 収録パッチ
 
-Morphe のパッチ一覧には、本家のパッチが機能ごとに表示されます（X 51件・Twitch 67件・Kick 44件・Rumble 45件、計207件）。使いたい機能を選んで適用でき、適用後の細かいオン・オフはアプリ内設定画面（X は NewX 設定、Twitch / Kick / Rumble は Lurk 設定）でも切り替えられます。
+Morphe のパッチ一覧には、本家のパッチが機能ごとに表示されます（X 51件）。使いたい機能を選んで適用でき、適用後の細かいオン・オフはアプリ内設定画面（NewX 設定）でも切り替えられます。
 
 - **X（NewX）** — 広告除去、ダウンロード解放、タイムライン／プロフィールのカスタマイズなど、本家 x-lite のパッチ全51件。パッチの説明は日本語です（パッチ名は本家の英語名のまま。後述）。対応 X バージョンは本家 x-lite の指定どおりです。
-- **Twitch（Lurk）** — 広告ブロック／ライブ広告ミュート／Drops・チャンネルポイント自動受け取り／7TV・BTTV・FFZ エモートとバッジ／削除済みメッセージ表示／チャットフィルター・オーバーレイ／クリップ保存／ブラックテーマ／バックグラウンド再生など、本家 Lurk のパッチ全67件。対応 Twitch は 32.4.0 です。
-- **Kick（Lurk）** — 7TV エモートとバッジ／削除済みメッセージ表示／チャットフィルター・検索／広告ミュート・VOD 広告スキップ／バックグラウンド再生／ブラックテーマ／ホーム表示カスタマイズなど、本家 Lurk のパッチ全44件。対応 Kick は 40.35.9 です。
-- **Rumble（Lurk）** — 広告ブロック／ローカル Premium 機能／Shorts・コメント・おすすめ非表示／バックグラウンド再生／再生速度・画質設定／チャットフィルター・削除済みメッセージ表示／ブラックテーマなど、本家 Lurk のパッチ全45件。対応 Rumble は 3.25.0 です。
 
 Morphe Patcher 2.6.0 以上が必要です。再署名したアプリでは Google Play の課金は使えません。
 
@@ -39,9 +35,8 @@ Morphe Patcher 2.6.0 以上が必要です。再署名したアプリでは Goog
 
 ビルド（`build_combined.py`、GitHub Actions で実行）は次の流れです。本家をビルド時にクローンすることはなく、パッチを統合・改変する仕掛けもありません。
 
-1. このリポジトリに保持する X 側の翻訳済みソース（`sources/piko/`、本家 Piko のツリーがビルドホストを兼ねます）を使い捨てのビルドツリーへコピーします。
-2. Lurk 側の翻訳済みソース（`sources/lurk/`）を、パッチ定義・拡張機能（`extensions/lurk`）・リソース・コンパイル済み Hermes ランタイムごとビルドツリーへ注入します。
-3. バンドル情報（名前・説明・配布元）をこのプロジェクトのものに書き換え、バージョンを設定して、1つの `.mpp` としてビルドします。
+1. このリポジトリに保持する X 側の翻訳済みソース（`sources/piko/`）を使い捨てのビルドツリーへコピーします。
+2. バンドル情報（名前・説明・配布元）をこのプロジェクトのものに書き換え、バージョンを設定して、1つの `.mpp` としてビルドします。
 
 なお v1.1.x では、Morphe の一覧を「アプリごとに1パッチ」にまとめる傘パッチ構成を採用していましたが、内包する機能が1つでも失敗すると全体が適用されなくなる問題があったため、v1.2.0 でこの方式に戻しました。経緯は [docs/UPSTREAM.md](docs/UPSTREAM.md) にあります。
 
@@ -50,8 +45,7 @@ Morphe Patcher 2.6.0 以上が必要です。再署名したアプリでは Goog
 ## 翻訳の範囲
 
 - ✅ Piko設定UI（`values/newx/strings.xml` 全486件）
-- ✅ Lurk設定UI・トースト・ラベル（`lurk/strings/ja.json` 全650件）
-- ✅ Morphe の一覧に表示されるパッチの説明（X 全51件／Twitch 全67件／Kick 全44件／Rumble 全45件とも日本語）
+- ✅ Morphe の一覧に表示されるパッチの説明（X 全51件とも日本語）
 - ⬜ パッチ名（タイトル）: 本家の英語名のまま。Morphe のパッチャーはパッチを名前順に実行するため、名前を翻訳すると実行順序が本家と変わってしまいます。そのため名前は絶対に翻訳しません（恒久ルール。経緯は [docs/UPSTREAM.md](docs/UPSTREAM.md) の「既知の問題」）
 - ⬜ パッチのオプション（パッチ定義に埋め込まれたラベル・説明。英語のまま）
 - ⬜ X 側の拡張機能コード内に直書きされた一部のトースト文字列（英語のまま）

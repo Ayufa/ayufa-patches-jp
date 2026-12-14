@@ -73,36 +73,10 @@ XLITE_CONSTANTS = (
 )
 ADDRESOURCES_DIR = "patches/src/main/resources/addresources"
 
-# Lurk side: translated source copy of jordanwoodson/lurk-morphe-patches
-# (Twitch, Kick, Rumble) kept in this repository (see docs/UPSTREAM.md).
-# Injected into the build tree hosted by the Piko copy.
-LURK_SOURCES = REPO_ROOT / "sources" / "lurk"
-LURK_BASE_FILE = LURK_SOURCES / "UPSTREAM_BASE.md"
-LURK_OKHTTP_COORDINATE = "com.squareup.okhttp3:okhttp:4.12.0"
-
-# Pinned Hermes compiler versions and SHA-256 digests from
-# sources/lurk/bin/lib/compile-hermes.py (used to compile
-# sources/lurk/patches/src/main/runtime/{kick,twitch}/*.js into .hbc).
-_HERMES_VERSIONS = {98: "250829098.0.19", 99: "260318099.0.4"}
-_HERMES_SHA256 = {
-    98: {
-        "linux64-bin": "925ddf1bc2f17578e8af5df391c9d84dbd98441540fb43257aac3ef75c54b749",
-        "osx-bin": "fb0887abe00d833c7fbd6617e6b698a8e52065278cbf5d34822839e5f2dc0830",
-        "win64-bin": "eb0a9422d83b6429d8616d8653c4904234c1fddf58a0ee29effe4ebf2246fe02",
-    },
-    99: {
-        "linux64-bin": "44d76b1e385b6584380e95e5c63d9f98a4f812cd3cc7aa0500bacd3c39fe0987",
-        "osx-bin": "1ce56f036bdadab6027cfd22a43e40640212562746b1d3ec29b62ca4b13f9a23",
-        "win64-bin": "7cb85cd14f918a5b81612ca2d273f646967ed59a615ee4daf7f2c51b158864df",
-    },
-}
-
 # Combined bundle metadata written into the temporary tree's
 # patches/build.gradle.kts about block (ends up in the .mpp MANIFEST).
 BUNDLE_NAME = "Ayufa Patches JP"
-BUNDLE_DESCRIPTION = (
-    "X (NewX)・Twitch・Kick・Rumble の Morphe パッチを1つにまとめた日本語化バンドル"
-)
+BUNDLE_DESCRIPTION = "X (NewX) の Morphe パッチを収録した日本語化バンドル"
 BUNDLE_SOURCE = "https://github.com/Ayufa/ayufa-patches-jp"
 BUNDLE_AUTHOR = "Ayufa"
 BUNDLE_CONTACT = ""
@@ -728,9 +702,6 @@ def reorder_patches_list(patches_list: Path) -> None:
 class CombinedBuild:
     piko_commit: str
     supported_versions: frozenset[str]
-    lurk_tag: str
-    lurk_commit: str
-    lurk_supported_versions: dict[str, list[str]]
     patches_list: Path | None = field(default=None)
 
 
@@ -748,8 +719,6 @@ def build_combined(
     supported_versions = get_supported_versions(
         (PIKO_SOURCES / XLITE_CONSTANTS).read_text(encoding="utf-8")
     )
-    lurk_tag, lurk_commit = lurk_base_info()
-    lurk_supported_versions = get_lurk_supported_versions()
 
     with tempfile.TemporaryDirectory(prefix="ayufa-patches-jp-") as temporary_directory:
         temp_root = Path(temporary_directory)
@@ -759,7 +728,7 @@ def build_combined(
         _override_patcher_version(piko_directory)
         _adapt_piko_patch_context(piko_directory)
         report_translation_coverage(piko_directory)
-        inject_lurk_sources(piko_directory, temp_root)
+        _rewrite_about_block(piko_directory)
         set_project_version(piko_directory, bundle_version)
 
         subprocess.run(
@@ -810,9 +779,6 @@ def build_combined(
     return CombinedBuild(
         piko_commit=base_commit,
         supported_versions=supported_versions,
-        lurk_tag=lurk_tag,
-        lurk_commit=lurk_commit,
-        lurk_supported_versions=lurk_supported_versions,
         patches_list=patches_list,
     )
 
@@ -850,10 +816,6 @@ def main() -> None:
         "piko_branch": "x-lite",
         "piko_source": "sources/piko (translated source copy)",
         "x_supported_versions": sorted(result.supported_versions),
-        "lurk_tag": result.lurk_tag,
-        "lurk_commit": result.lurk_commit,
-        "lurk_source": "sources/lurk (translated source copy)",
-        "lurk_supported_versions": result.lurk_supported_versions,
         "patches_list_generated": result.patches_list is not None,
     }
     metadata_path.write_text(
