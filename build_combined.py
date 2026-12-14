@@ -142,7 +142,7 @@ def report_translation_coverage(piko_directory: Path) -> None:
         for node in japanese_root
         if node.tag == "string" and node.get("name")
     }
-    missing = sorted(translatable - japanese)
+    missing = sorted(translatable - set(japanese))
     extra = sorted(set(japanese) - set(english))
     if extra:
         raise ValueError(f"Japanese settings contain unexpected keys: {extra}")

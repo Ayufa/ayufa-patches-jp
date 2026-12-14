@@ -35,6 +35,33 @@ class BuildCombinedTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Could not find COMPATIBILITY_NEW_X"):
             build.get_declared_x_targets("internal object Constants { }")
 
+    def test_translation_coverage_allows_unchanged_nontranslatable_upstream_key(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            english = root / build.ENGLISH_STRINGS
+            japanese = root / build.JAPANESE_STRINGS
+            english.parent.mkdir(parents=True)
+            japanese.parent.mkdir(parents=True)
+            english.write_text(
+                '<resources><string name="label">Label</string>'
+                '<string name="version" translatable="false">Piko %s</string></resources>',
+                encoding="utf-8",
+            )
+            japanese.write_text(
+                '<resources><string name="label">ラベル</string>'
+                '<string name="version" translatable="false">Piko %s</string></resources>',
+                encoding="utf-8",
+            )
+            with redirect_stdout(io.StringIO()):
+                build.report_translation_coverage(root)
+            japanese.write_text(
+                '<resources><string name="label">ラベル</string>'
+                '<string name="version" translatable="false">Piko版 %s</string></resources>',
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ValueError, "Non-translatable settings differ"):
+                build.report_translation_coverage(root)
+
     def test_prunes_non_newx_only_from_temporary_build_tree(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
