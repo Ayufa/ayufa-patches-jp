@@ -126,6 +126,11 @@ def report_translation_coverage(piko_directory: Path) -> None:
         raise FileNotFoundError("NewX English/Japanese settings resources are missing")
     english_root = ET.parse(english_file).getroot()
     japanese_root = ET.parse(japanese_file).getroot()
+    english = {
+        node.get("name"): "".join(node.itertext())
+        for node in english_root
+        if node.tag == "string" and node.get("name")
+    }
     translatable = {
         node.get("name")
         for node in english_root
@@ -133,14 +138,22 @@ def report_translation_coverage(piko_directory: Path) -> None:
         and node.get("translatable", "true").lower() != "false"
     }
     japanese = {
-        node.get("name")
+        node.get("name"): "".join(node.itertext())
         for node in japanese_root
         if node.tag == "string" and node.get("name")
     }
     missing = sorted(translatable - japanese)
-    extra = sorted(japanese - translatable)
+    extra = sorted(set(japanese) - set(english))
     if extra:
         raise ValueError(f"Japanese settings contain unexpected keys: {extra}")
+    changed_nontranslatable = sorted(
+        key for key in set(japanese) - translatable
+        if japanese[key] != english[key]
+    )
+    if changed_nontranslatable:
+        raise ValueError(
+            f"Non-translatable settings differ from upstream: {changed_nontranslatable}"
+        )
     print(f"Japanese settings coverage: {len(translatable) - len(missing)}/{len(translatable)}")
     if missing:
         print("Untranslated settings (English fallback): " + ", ".join(missing))

@@ -122,9 +122,18 @@ def verify_settings(archive: zipfile.ZipFile, failures: list[str], summary: dict
         fail("Bundled Japanese settings differ from the localized source resource", failures)
     else:
         ok(f"Japanese settings resource matches source ({len(actual)} strings)")
-    extra = sorted(set(actual) - translatable)
+    extra = sorted(set(actual) - set(english))
     if extra:
-        fail(f"Japanese settings contain non-translatable or unknown keys: {extra[:10]}", failures)
+        fail(f"Japanese settings contain unknown keys: {extra[:10]}", failures)
+    changed_nontranslatable = sorted(
+        key for key in set(actual) & (set(english) - translatable)
+        if actual[key] != english[key]
+    )
+    if changed_nontranslatable:
+        fail(
+            f"Non-translatable Japanese settings differ from upstream: {changed_nontranslatable[:10]}",
+            failures,
+        )
     missing = sorted(translatable - set(actual))
     summary["japanese_settings_strings"] = len(actual)
     summary["japanese_settings_translatable"] = len(translatable)

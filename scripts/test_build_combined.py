@@ -150,8 +150,16 @@ class VerifyBundleTests(unittest.TestCase):
             japanese = source / "patches/src/main/resources/addresources/values-ja-rJP/newx/strings.xml"
             english.parent.mkdir(parents=True)
             japanese.parent.mkdir(parents=True)
-            english.write_text('<resources><string name="label">Value %1$s</string></resources>', encoding="utf-8")
-            japanese.write_text('<resources><string name="label">値 %1$s</string></resources>', encoding="utf-8")
+            english.write_text(
+                '<resources><string name="label">Value %1$s</string>'
+                '<string name="version" translatable="false">Piko %s</string></resources>',
+                encoding="utf-8",
+            )
+            japanese.write_text(
+                '<resources><string name="label">値 %1$s</string>'
+                '<string name="version" translatable="false">Piko %s</string></resources>',
+                encoding="utf-8",
+            )
             bundle = root / "bundle.mpp"
             with zipfile.ZipFile(bundle, "w") as archive:
                 archive.writestr(verify.JA_STRINGS_ENTRY, japanese.read_text(encoding="utf-8"))
@@ -160,7 +168,32 @@ class VerifyBundleTests(unittest.TestCase):
             with zipfile.ZipFile(bundle) as archive:
                 verify.verify_settings(archive, failures, summary, source)
             self.assertEqual(failures, [])
-            self.assertEqual(summary["japanese_settings_strings"], 1)
+            self.assertEqual(summary["japanese_settings_strings"], 2)
+            self.assertEqual(summary["japanese_settings_translatable"], 1)
+
+    def test_japanese_resource_cannot_translate_nontranslatable_setting(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "source"
+            english = source / "patches/src/main/resources/addresources/values/newx/strings.xml"
+            japanese = source / "patches/src/main/resources/addresources/values-ja-rJP/newx/strings.xml"
+            english.parent.mkdir(parents=True)
+            japanese.parent.mkdir(parents=True)
+            english.write_text(
+                '<resources><string name="version" translatable="false">Piko %s</string></resources>',
+                encoding="utf-8",
+            )
+            japanese.write_text(
+                '<resources><string name="version" translatable="false">Piko版 %s</string></resources>',
+                encoding="utf-8",
+            )
+            bundle = root / "bundle.mpp"
+            with zipfile.ZipFile(bundle, "w") as archive:
+                archive.writestr(verify.JA_STRINGS_ENTRY, japanese.read_text(encoding="utf-8"))
+            failures = []
+            with zipfile.ZipFile(bundle) as archive:
+                verify.verify_settings(archive, failures, {}, source)
+            self.assertTrue(any("Non-translatable" in failure for failure in failures))
 
 
 if __name__ == "__main__":
