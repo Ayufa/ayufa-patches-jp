@@ -1,8 +1,8 @@
 name: Release
 
-# Builds the single combined .mpp (NewX + Twitch, Japanese localized)
-# and, when publishing, creates the GitHub release for tag v<version>
-# and refreshes patches-bundle.json on main.
+# Builds the X (NewX) .mpp with Japanese settings UI strings and, when
+# publishing, creates the GitHub release for tag v<version> and refreshes
+# patches-bundle.json on main.
 #
 # Publish paths:
 #   - push a tag vX.Y.Z, or

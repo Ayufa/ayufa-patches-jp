@@ -1,67 +1,30 @@
 #!/usr/bin/env python3
-"""Build the Ayufa Patches JP bundle (one .mpp).
+"""Build the Ayufa Patches JP bundle from the stable Piko main snapshot.
 
-The patch set is kept in this repository as a translated source
-copy (the "clone upstream + translate only" model, v1.2.0+):
-
-- sources/piko: a copy of upstream crimera/piko (branch ``x-lite``,
-  stripped to the NewX patch set) with the Japanese strings applied
-  in-tree: the Piko settings UI resources under
-  addresources/values-ja-rJP/ and the NewX patch descriptions
-  translated in the patch declarations (patch names stay upstream
-  English: the patcher executes patches sorted by name, so names are
-  never translated). The upstream base commit is recorded in
-  sources/piko/UPSTREAM_BASE.md.
-
-The build itself adds no patch machinery of its own:
-
-1. Copy sources/piko into a temporary directory (it is the build
-   host: a full Piko tree with the Morphe Gradle plugin).
-2. Pin the Morphe patcher version in the temporary tree's version
-   catalog (see _override_patcher_version) and rewrite the host
-   utility's one pre-2.4 generic PatchContext bound
-   (see _adapt_piko_patch_context).
-3. Report the Japanese translation coverage of the Piko settings UI
-   (untranslated keys fall back to English at runtime).
-4. Rewrite the bundle metadata (name/description/source/author) in
-   the temporary tree and set the bundle version.
-5. Run ``./gradlew clean buildAndroid`` and copy out
-   patches-<version>.mpp. A patches list is generated afterwards on a
-   best-effort basis for verification/release metadata; the release
-   workflow fails if the list is missing.
-
-Upstream repositories are only ever read, never written. All build-time
-adaptations happen inside the throwaway build tree.
+The source snapshot is an upstream copy. Its only localized source file is
+Piko's Japanese NewX settings resource. Build preparation removes non-NewX
+patch packages and resources from a throwaway tree; NewX patch code and
+patch descriptions are not rewritten.
 """
 
 import argparse
-import hashlib
 import json
 import os
-import platform
 import re
 import shutil
-import struct
 import subprocess
-import tempfile
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent
-
-# X side: translated source copy of crimera/piko@x-lite kept in this
-# repository (see docs/UPSTREAM.md). Its patches/src tree doubles as
-# the build host for the combined bundle.
 PIKO_SOURCES = REPO_ROOT / "sources" / "piko"
 PIKO_BASE_FILE = PIKO_SOURCES / "UPSTREAM_BASE.md"
-XLITE_CONSTANTS = (
-    "patches/src/main/kotlin/app/crimera/patches/newx/utils/Constants.kt"
-)
-ADDRESOURCES_DIR = "patches/src/main/resources/addresources"
+CONSTANTS = "patches/src/main/kotlin/app/crimera/patches/newx/utils/Constants.kt"
+ENGLISH_STRINGS = "patches/src/main/resources/addresources/values/newx/strings.xml"
+JAPANESE_STRINGS = "patches/src/main/resources/addresources/values-ja-rJP/newx/strings.xml"
+UPSTREAM_PATCH_LIST = "patches-list.json"
 
-# Combined bundle metadata written into the temporary tree's
-# patches/build.gradle.kts about block (ends up in the .mpp MANIFEST).
 BUNDLE_NAME = "Ayufa Patches JP"
 BUNDLE_DESCRIPTION = "X (NewX) の Morphe パッチを収録した日本語化バンドル"
 BUNDLE_SOURCE = "https://github.com/Ayufa/ayufa-patches-jp"
@@ -71,92 +34,125 @@ BUNDLE_WEBSITE = "https://github.com/Ayufa/ayufa-patches-jp"
 BUNDLE_LICENSE = "GNU General Public License v3.0"
 
 
+@dataclass
+class CombinedBuild:
+    piko_commit: str
+    piko_version: str
+    declared_x_targets: tuple[str, ...]
+    patches_list: Path | None = None
+
+
 def piko_base_commit() -> str:
-    """Upstream piko commit the sources/piko copy is based on."""
-    match = re.search(
-        r"^- commit:\s*([0-9a-f]{40})\s*$",
-        PIKO_BASE_FILE.read_text(encoding="utf-8"),
-        re.M,
-    )
+    text = PIKO_BASE_FILE.read_text(encoding="utf-8")
+    match = re.search(r"(?m)^- commit:\s*([0-9a-f]{40})\s*$", text)
     if not match:
         raise ValueError(f"No base commit recorded in {PIKO_BASE_FILE}")
     return match.group(1)
 
 
-def _string_keys(xml_text: str) -> set[str]:
-    return set(re.findall(r'<string\s+name="([^"]+)"', xml_text))
+def parse_piko_version(properties: str) -> str:
+    match = re.search(r"(?m)^\s*version\s*=\s*(\S+)\s*$", properties)
+    if not match:
+        raise ValueError("Could not find Piko version in gradle.properties")
+    return match.group(1)
 
 
-def report_translation_coverage(piko_directory: Path) -> None:
-    """Report untranslated Piko settings strings in the source copy.
-
-    Missing keys are not an error: Android falls back to the default
-    (English) resources, so new upstream strings stay visible in
-    English until they are translated. They are reported here so a
-    release log shows the translation coverage.
-    """
-    english_file = (
-        piko_directory / ADDRESOURCES_DIR / "values" / "newx" / "strings.xml"
-    )
-    japanese_file = (
-        piko_directory / ADDRESOURCES_DIR / "values-ja-rJP" / "newx" / "strings.xml"
-    )
-    if not japanese_file.is_file():
-        print("No Japanese settings resources in sources/piko; building untranslated")
-        return
-    english_keys = _string_keys(english_file.read_text(encoding="utf-8"))
-    japanese_keys = _string_keys(japanese_file.read_text(encoding="utf-8"))
-    missing = sorted(english_keys - japanese_keys)
-    if missing:
-        print(
-            f"  {len(missing)} untranslated string(s) fall back to English: "
-            + ", ".join(missing)
-        )
-    else:
-        print(f"  translation coverage: {len(japanese_keys)}/{len(english_keys)}")
-
-
-def get_supported_versions(constants: str) -> frozenset[str]:
-    """Return the X-Lite app versions supported by the Piko source copy."""
-    versions = frozenset(
-        re.findall(r'AppTarget\(version\s*=\s*"([^"]+)"\)', constants)
-    )
-    if not versions:
-        raise ValueError("Could not find X-Lite compatible app versions in Piko")
-    return versions
+def get_declared_x_targets(constants: str) -> tuple[str, ...]:
+    """Read versions declared in COMPATIBILITY_NEW_X, not tested compatibility."""
+    start = re.search(r"(?m)^\s*val\s+COMPATIBILITY_NEW_X\s*=", constants)
+    if not start:
+        raise ValueError("Could not find COMPATIBILITY_NEW_X in Piko Constants.kt")
+    remainder = constants[start.end():]
+    next_property = re.search(r"(?m)^\s{4}(?:val|const\s+val)\s+\w+", remainder)
+    block = remainder[:next_property.start()] if next_property else remainder
+    targets = tuple(re.findall(r'AppTarget\(version\s*=\s*"([^"]+)"', block))
+    if not targets or len(targets) != len(set(targets)):
+        raise ValueError("Could not determine a unique NewX target-version list")
+    return targets
 
 
 def _copy_tree(source: Path, destination: Path) -> None:
     if not source.is_dir():
         raise FileNotFoundError(f"Source tree is missing: {source}")
-    shutil.copytree(source, destination, dirs_exist_ok=True)
-    print(f"Copied tree: {source} -> {destination}")
+    shutil.copytree(source, destination, ignore=shutil.ignore_patterns(".git"))
+    print(f"Copied upstream source: {source} -> {destination}")
+
+
+def _remove_tree(path: Path) -> None:
+    if path.is_dir():
+        shutil.rmtree(path)
+    elif path.exists():
+        path.unlink()
+
+
+def prepare_build_tree(piko_directory: Path) -> None:
+    """Create a NewX-only build tree without editing any NewX source file."""
+    _copy_tree(PIKO_SOURCES, piko_directory)
+
+    package_root = piko_directory / "patches/src/main/kotlin/app/crimera/patches"
+    for package in ("instagram", "twitter"):
+        _remove_tree(package_root / package)
+
+    # Keep only resources shared by Piko infrastructure and NewX. This covers
+    # Android locales as well as the default and Japanese resource overlays.
+    addresources = piko_directory / "patches/src/main/resources/addresources"
+    for locale in addresources.glob("values*"):
+        if not locale.is_dir():
+            continue
+        for app_resources in locale.iterdir():
+            if app_resources.is_dir() and app_resources.name not in {"newx", "shared"}:
+                _remove_tree(app_resources)
+
+    resources_root = piko_directory / "patches/src/main/resources"
+    for package in ("instagram", "twitter"):
+        _remove_tree(resources_root / package)
+
+    extensions = piko_directory / "extensions"
+    for extension in ("instagram", "twitter"):
+        _remove_tree(extensions / extension)
+
+    # A source-owned list would be stale and could accidentally describe a
+    # different build; only publish the list generated from this build.
+    _remove_tree(piko_directory / UPSTREAM_PATCH_LIST)
+    print("Prepared temporary tree with NewX patches and shared runtime only")
+
+
+def report_translation_coverage(piko_directory: Path) -> None:
+    import xml.etree.ElementTree as ET
+
+    english_file = piko_directory / ENGLISH_STRINGS
+    japanese_file = piko_directory / JAPANESE_STRINGS
+    if not english_file.is_file() or not japanese_file.is_file():
+        raise FileNotFoundError("NewX English/Japanese settings resources are missing")
+    english_root = ET.parse(english_file).getroot()
+    japanese_root = ET.parse(japanese_file).getroot()
+    translatable = {
+        node.get("name")
+        for node in english_root
+        if node.tag == "string" and node.get("name")
+        and node.get("translatable", "true").lower() != "false"
+    }
+    japanese = {
+        node.get("name")
+        for node in japanese_root
+        if node.tag == "string" and node.get("name")
+    }
+    missing = sorted(translatable - japanese)
+    extra = sorted(japanese - translatable)
+    if extra:
+        raise ValueError(f"Japanese settings contain unexpected keys: {extra}")
+    print(f"Japanese settings coverage: {len(translatable) - len(missing)}/{len(translatable)}")
+    if missing:
+        print("Untranslated settings (English fallback): " + ", ".join(missing))
 
 
 def _rewrite_about_block(piko_directory: Path) -> None:
-    """Point the bundle metadata (MANIFEST) at the combined project.
-
-    Replacements are scoped to the ``about { ... }`` block: the same
-    file has other ``description =`` assignments in task registrations
-    that must not be touched.
-    """
     build_file = piko_directory / "patches" / "build.gradle.kts"
     lines = build_file.read_text(encoding="utf-8").splitlines(keepends=True)
-
-    start = next(
-        (i for i, line in enumerate(lines) if line.strip() == "about {"),
-        None,
-    )
+    start = next((i for i, line in enumerate(lines) if line.strip() == "about {"), None)
     if start is None:
         raise ValueError("No about block in patches/build.gradle.kts")
-    end = next(
-        (
-            i
-            for i in range(start + 1, len(lines))
-            if lines[i].rstrip() == "    }"
-        ),
-        None,
-    )
+    end = next((i for i in range(start + 1, len(lines)) if lines[i].rstrip() == "    }"), None)
     if end is None:
         raise ValueError("Unterminated about block in patches/build.gradle.kts")
 
@@ -171,249 +167,43 @@ def _rewrite_about_block(piko_directory: Path) -> None:
     }
     for key, value in values.items():
         pattern = re.compile(rf'^(\s*{key}\s*=\s*)"[^"]*"')
-        replaced = 0
-        for i in range(start + 1, end):
-            lines[i], count = pattern.subn(
-                rf'\g<1>"{value}"', lines[i], count=1
-            )
-            replaced += count
-        if replaced != 1:
-            raise ValueError(
-                f"Expected exactly one about.{key} in patches/build.gradle.kts, "
-                f"replaced {replaced}"
-            )
+        changed = 0
+        for index in range(start + 1, end):
+            lines[index], count = pattern.subn(rf'\g<1>"{value}"', lines[index], count=1)
+            changed += count
+        if changed != 1:
+            raise ValueError(f"Expected exactly one about.{key}; replaced {changed}")
     build_file.write_text("".join(lines), encoding="utf-8")
-    print("Rewrote bundle about metadata for Ayufa Patches JP")
-
-
-def prepare_build_tree(piko_directory: Path) -> None:
-    """Copy the sources/piko tree into the throwaway build directory."""
-    _copy_tree(PIKO_SOURCES, piko_directory)
-    # The copy carries upstream's own stale patches-list.json; remove
-    # it so only a list generated by this build can be picked up.
-    stale_list = piko_directory / "patches-list.json"
-    if stale_list.exists():
-        stale_list.unlink()
-        print("Removed stale patches-list.json from the build tree")
-
-
-# The Morphe patcher version the combined build pins in the build
-# tree's version catalog, overriding the host (sources/piko)
-# catalog's 2.3.0. KakaoTalk upstream v1.6.0 requires APIs the host's
-# patcher does not have: the replaceStrings patch API added in
-# patcher 2.5.0 and the lazy-evaluation fingerprint form
-# (parameters/returnType lambdas) used with patcher 2.6. 2.6.0 is
-# the patcher version of the KakaoTalk upstream's own base. The
-# override was approved by the user on 2026-11-28; retire it when
-# the piko base's catalog catches up (the count assertion in
-# _override_patcher_version fails the build if the host line
-# changes, which is the signal).
-PATCHER_VERSION_OVERRIDE = "2.6.0"
-_HOST_PATCHER_VERSION = "2.3.0"
-
-
-def _override_patcher_version(piko_directory: Path) -> None:
-    """Pin the build tree's Morphe patcher to PATCHER_VERSION_OVERRIDE.
-
-    Build-tree only: the sources/piko copy keeps upstream's catalog
-    untouched. Only the [versions] entry ``morphe-patcher`` is
-    rewritten, and the replacement is count-asserted so a host
-    catalog change fails the build here instead of silently
-    pinning over a newer host version.
-    """
-    catalog = piko_directory / "gradle" / "libs.versions.toml"
-    text = catalog.read_text(encoding="utf-8")
-    old_line = f'morphe-patcher = "{_HOST_PATCHER_VERSION}"'
-    count = text.count(old_line)
-    if count != 1:
-        raise ValueError(
-            f"Expected 1 occurrence of {old_line!r} in {catalog}, "
-            f"found {count}"
-        )
-    text = text.replace(
-        old_line, f'morphe-patcher = "{PATCHER_VERSION_OVERRIDE}"'
-    )
-    catalog.write_text(text, encoding="utf-8")
-    print(
-        "Overrode catalog morphe-patcher: "
-        f"{_HOST_PATCHER_VERSION} -> {PATCHER_VERSION_OVERRIDE}"
-    )
-
-
-# Companion adaptation to the patcher override above: patcher
-# 2.4.0 made PatchContext non-generic, and the host piko code has
-# exactly one pre-2.4 bound, ``<C : PatchContext<*>>`` in
-# InstallAvailability.kt. That file's unsupportedOnMount helper is
-# called from the NewX patch files, so the one stale token fails
-# the whole :patches compile under the pinned patcher. The token
-# occurs exactly once across the piko/twitch source copies. The
-# rewrite below drops the star projection in the build tree only;
-# the sources/piko copy keeps upstream's code untouched. Approved
-# by the user on 2026-11-28; retire this adaptation when upstream
-# piko adapts to patcher 2.4+ (the count assertion in
-# _adapt_piko_patch_context fails the build once the token is
-# gone, which is the signal).
-def _adapt_piko_patch_context(piko_directory: Path) -> None:
-    """Rewrite the host's one generic PatchContext bound for patcher 2.4+.
-
-    Build-tree only. The replacement is count-asserted: exactly
-    one occurrence of ``PatchContext<*>`` must be present in
-    InstallAvailability.kt, so an upstream change to that file
-    fails the build here instead of silently adapting more (or
-    less) than intended.
-    """
-    target = (
-        piko_directory
-        / "patches"
-        / "src"
-        / "main"
-        / "kotlin"
-        / "app"
-        / "crimera"
-        / "patches"
-        / "newx"
-        / "utils"
-        / "InstallAvailability.kt"
-    )
-    text = target.read_text(encoding="utf-8")
-    old_token = "PatchContext<*>"
-    count = text.count(old_token)
-    if count != 1:
-        raise ValueError(
-            f"Expected 1 occurrence of {old_token!r} in {target}, "
-            f"found {count}"
-        )
-    target.write_text(
-        text.replace(old_token, "PatchContext"), encoding="utf-8"
-    )
-    print("Adapted InstallAvailability.kt: PatchContext<*> -> PatchContext")
+    print("Rewrote bundle metadata in the temporary build tree")
 
 
 def set_project_version(piko_directory: Path, version: str) -> None:
-    """Set the version only in the temporary Piko tree used for a build."""
-    properties_path = piko_directory / "gradle.properties"
-    lines = properties_path.read_text(encoding="utf-8").splitlines(keepends=True)
-    version_indexes = [
-        index
-        for index, line in enumerate(lines)
-        if re.match(r"^\s*version\s*=", line)
-    ]
-    if len(version_indexes) != 1:
+    properties = piko_directory / "gradle.properties"
+    lines = properties.read_text(encoding="utf-8").splitlines(keepends=True)
+    indexes = [i for i, line in enumerate(lines) if re.match(r"^\s*version\s*=", line)]
+    if len(indexes) != 1:
         raise ValueError("Piko gradle.properties must contain exactly one version")
-
-    lines[version_indexes[0]] = f"version = {version}\n"
-    properties_path.write_text("".join(lines), encoding="utf-8")
-
-
-# Preserve the established NewX display order. The sync script keeps
-# surviving entries in this order and appends new upstream x-lite entries
-# in their source-list order. This is cosmetic only: the patcher sorts by
-# name at runtime. Keep in sync with EXPECTED_X_ORDER in verify_bundle.py.
-UPSTREAM_X_LIST_ORDER = [
-    "NewX: Remove ads",
-    "NewX: Disable blur effects",
-    "NewX: Restore Twitter branding",
-    "NewX: Browse tweet object",
-    "NewX: Open canonical URLs",
-    "NewX: Clone",
-    "NewX: Crash logs",
-    "NewX: Custom font",
-    "NewX: Custom sharing domain",
-    "NewX: Permanent share links",
-    "NewX: Remove share tracking parameters",
-    "NewX: Customize drawer items",
-    "NewX: Theme",
-    "NewX: Feature switch overrides",
-    "NewX: Enable quality-of-life feature flags",
-    "NewX: Customize inline actions",
-    "NewX: Inline download button",
-    "NewX: Redirect downloads to chosen folder",
-    "NewX: Customize media menu items",
-    "NewX: Set default media tab",
-    "NewX: Gallery profile Photos tab",
-    "NewX: Customize navigation bar",
-    "NewX: Hide post author actions",
-    "NewX: Hide post reply bar",
-    "NewX: Customize post menu items",
-    "NewX: Set default profile post sorting",
-    "NewX: Customize profile tabs",
-    "NewX: Set default reply sorting",
-    "NewX: Server error logging",
-    "NewX: Disable video player scrolling",
-    "NewX: Hide premium upsell",
-    "NewX: Unlock color customization",
-    "NewX: Unlock downloads",
-    "NewX: Customize timeline tabs",
-    "NewX: Disable automatic timeline refresh",
-    "NewX: Filter For You by topic",
-    "NewX: Hide AI-generated posts",
-    "NewX: Hide Discover more",
-    "NewX: Hide compose button",
-    "NewX: Hide new posts pill",
-    "NewX: Hide post dividers",
-    "NewX: Hide Spaces bar",
-    "NewX: Hide timeline tabs bar",
-    "NewX: Hide who to follow",
-    "NewX: Restore pinned home tab",
-    "NewX: Restore timeline position",
-    "NewX: Show poll results",
-    "NewX: Show sensitive media",
-    "NewX: Hide posts by verified account type",
-    "NewX: Filter posts by keyword",
-    "NewX: Translator",
-]
+    lines[indexes[0]] = f"version = {version}\n"
+    properties.write_text("".join(lines), encoding="utf-8")
 
 
-def reorder_patches_list(patches_list: Path) -> None:
-    """Reorder the X entries of a generated patches-list.json in place.
-
-    Only the relative order among the X (com.twitter.android) entries
-    changes; every other entry keeps its generated position.
-    """
-
-    def is_x_entry(entry: object) -> bool:
-        if not isinstance(entry, dict):
-            return False
-        compat = entry.get("compatiblePackages") or []
-        if isinstance(compat, dict):
-            packages = list(compat.keys())
-        else:
-            packages = [
-                item.get("packageName") for item in compat if isinstance(item, dict)
-            ]
-        return "com.twitter.android" in packages
-
-    data = json.loads(patches_list.read_text(encoding="utf-8"))
-    entries = data["patches"] if isinstance(data, dict) else data
-    rank = {name: index for index, name in enumerate(UPSTREAM_X_LIST_ORDER)}
-    x_sorted = sorted(
-        (entry for entry in entries if is_x_entry(entry)),
-        key=lambda entry: rank.get(entry["name"], len(rank)),
-    )
-    x_iter = iter(x_sorted)
-    reordered = [next(x_iter) if is_x_entry(entry) else entry for entry in entries]
-    if reordered == entries:
-        return
-    if isinstance(data, dict):
-        data["patches"] = reordered
-    else:
-        data = reordered
-    patches_list.write_text(
-        json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
-    )
-    print("Reordered X patches in the patches list to upstream's published order")
+def _find_generated_patch_list(
+    piko_directory: Path, output_path: Path, started: float
+) -> Path | None:
+    generated = [
+        path for path in piko_directory.rglob(UPSTREAM_PATCH_LIST)
+        if ".git" not in path.parts and path.stat().st_mtime >= started
+    ]
+    if not generated:
+        return None
+    newest = max(generated, key=lambda path: path.stat().st_mtime)
+    destination = output_path.parent / UPSTREAM_PATCH_LIST
+    shutil.copy2(newest, destination)
+    print(f"Generated patches list: {destination}")
+    return destination
 
 
-@dataclass
-class CombinedBuild:
-    piko_commit: str
-    supported_versions: frozenset[str]
-    patches_list: Path | None = field(default=None)
-
-
-def build_combined(
-    bundle_version: str, output: str | None = None
-) -> CombinedBuild:
+def build_combined(bundle_version: str, output: str | None = None) -> CombinedBuild:
     if bundle_version.startswith("v"):
         raise ValueError("bundle_version must not include the leading v")
     if output is None:
@@ -422,17 +212,13 @@ def build_combined(
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
     base_commit = piko_base_commit()
-    supported_versions = get_supported_versions(
-        (PIKO_SOURCES / XLITE_CONSTANTS).read_text(encoding="utf-8")
-    )
+    piko_version = parse_piko_version((PIKO_SOURCES / "gradle.properties").read_text(encoding="utf-8"))
+    declared_targets = get_declared_x_targets((PIKO_SOURCES / CONSTANTS).read_text(encoding="utf-8"))
 
+    import tempfile
     with tempfile.TemporaryDirectory(prefix="ayufa-patches-jp-") as temporary_directory:
-        temp_root = Path(temporary_directory)
-        piko_directory = temp_root / "piko"
-
+        piko_directory = Path(temporary_directory) / "piko"
         prepare_build_tree(piko_directory)
-        _override_patcher_version(piko_directory)
-        _adapt_piko_patch_context(piko_directory)
         report_translation_coverage(piko_directory)
         _rewrite_about_block(piko_directory)
         set_project_version(piko_directory, bundle_version)
@@ -443,20 +229,13 @@ def build_combined(
             env=os.environ.copy(),
             check=True,
         )
-
-        artifacts_directory = piko_directory / "patches" / "build" / "libs"
-        artifact = artifacts_directory / f"patches-{bundle_version}.mpp"
+        artifact = piko_directory / "patches/build/libs" / f"patches-{bundle_version}.mpp"
         if not artifact.is_file():
-            raise FileNotFoundError(
-                f"Build did not produce the expected artifact {artifact.name}"
-            )
+            raise FileNotFoundError(f"Build did not produce {artifact.name}")
         shutil.copy2(artifact, output_path)
         print(f"Built combined bundle: {output_path}")
 
-        # Best effort: generate the patches list for verification and
-        # release metadata. The release workflow fails the release if
-        # the list is missing, so a failure here cannot ship silently.
-        patches_list: Path | None = None
+        patch_list: Path | None = None
         try:
             list_search_after = time.time()
             subprocess.run(
@@ -465,69 +244,38 @@ def build_combined(
                 env=os.environ.copy(),
                 check=True,
             )
-            candidates = [
-                candidate
-                for candidate in piko_directory.rglob("patches-list.json")
-                if ".git" not in candidate.parts
-                and candidate.stat().st_mtime >= list_search_after
-            ]
-            if candidates:
-                generated = max(candidates, key=lambda c: c.stat().st_mtime)
-                patches_list = output_path.parent / "patches-list.json"
-                shutil.copy2(generated, patches_list)
-                reorder_patches_list(patches_list)
-                print(f"Generated patches list: {patches_list}")
-            else:
-                print("generatePatchesList produced no fresh patches-list.json")
+            patch_list = _find_generated_patch_list(
+                piko_directory, output_path, list_search_after
+            )
+            if patch_list is None:
+                print("WARNING: generatePatchesList produced no patches-list.json")
         except subprocess.CalledProcessError as error:
             print(f"WARNING: generatePatchesList failed ({error}); continuing")
 
-    return CombinedBuild(
-        piko_commit=base_commit,
-        supported_versions=supported_versions,
-        patches_list=patches_list,
-    )
+    return CombinedBuild(base_commit, piko_version, declared_targets, patch_list)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--version",
-        required=True,
-        help="Combined bundle version (semver, without the leading v)",
-    )
-    parser.add_argument(
-        "--output",
-        default=None,
-        help="Output .mpp path (default: bins/patches-<version>.mpp)",
-    )
-    parser.add_argument(
-        "--metadata",
-        default=None,
-        help="Where to write build metadata JSON (default: next to the output)",
-    )
+    parser.add_argument("--version", required=True, help="Bundle version without leading v")
+    parser.add_argument("--output", default=None, help="Output .mpp path")
+    parser.add_argument("--metadata", default=None, help="Build metadata JSON output path")
     args = parser.parse_args()
 
     result = build_combined(args.version, args.output)
-
     output_path = Path(args.output or f"bins/patches-{args.version}.mpp")
-    metadata_path = (
-        Path(args.metadata)
-        if args.metadata
-        else output_path.parent / "build-metadata.json"
-    )
+    metadata_path = Path(args.metadata) if args.metadata else output_path.parent / "build-metadata.json"
     metadata = {
         "version": args.version,
+        "piko_branch": "main",
+        "piko_version": result.piko_version,
         "piko_commit": result.piko_commit,
-        "piko_branch": "x-lite",
-        "piko_source": "sources/piko (translated source copy)",
-        "x_supported_versions": sorted(result.supported_versions),
+        "piko_source": "sources/piko (upstream copy; Japanese NewX settings resource only)",
+        "x_targets_declared_by_upstream": list(result.declared_x_targets),
+        "included_patch_scope": "NewX (com.twitter.android)",
         "patches_list_generated": result.patches_list is not None,
     }
-    metadata_path.write_text(
-        json.dumps(metadata, indent=2, ensure_ascii=False) + "\n",
-        encoding="utf-8",
-    )
+    metadata_path.write_text(json.dumps(metadata, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(json.dumps(metadata, indent=2, ensure_ascii=False))
 
 
