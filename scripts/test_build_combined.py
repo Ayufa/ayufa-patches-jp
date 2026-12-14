@@ -71,6 +71,8 @@ class BuildCombinedTests(unittest.TestCase):
                 "patches/src/main/kotlin/app/crimera/patches/newx/NewX.kt",
                 "patches/src/main/kotlin/app/crimera/patches/instagram/Instagram.kt",
                 "patches/src/main/kotlin/app/crimera/patches/twitter/Twitter.kt",
+                "patches/src/main/kotlin/app/morphe/patches/all/misc/updates/UpdatePatch.kt",
+                "patches/src/main/kotlin/app/revanced/patches/all/misc/export/ExportPatch.kt",
                 "patches/src/main/resources/addresources/values/newx/strings.xml",
                 "patches/src/main/resources/addresources/values/shared/strings.xml",
                 "patches/src/main/resources/addresources/values/instagram/strings.xml",
@@ -109,6 +111,8 @@ class BuildCombinedTests(unittest.TestCase):
             for relative in (
                 "patches/src/main/kotlin/app/crimera/patches/instagram",
                 "patches/src/main/kotlin/app/crimera/patches/twitter",
+                "patches/src/main/kotlin/app/morphe/patches/all",
+                "patches/src/main/kotlin/app/revanced/patches/all",
                 "patches/src/main/resources/addresources/values/instagram",
                 "patches/src/main/resources/addresources/values/twitter",
                 "patches/src/main/resources/addresources/values/twitter-bring-back",
