@@ -95,6 +95,12 @@ def prepare_build_tree(piko_directory: Path) -> None:
     kotlin_root = piko_directory / "patches/src/main/kotlin"
     for shared_patch_directory in kotlin_root.glob("**/patches/all"):
         _remove_tree(shared_patch_directory)
+    test_root = piko_directory / "patches/src/test/kotlin"
+    test_package_root = test_root / "app/crimera/patches"
+    for package in ("instagram", "twitter"):
+        _remove_tree(test_package_root / package)
+    for shared_test_directory in test_root.glob("**/patches/all"):
+        _remove_tree(shared_test_directory)
 
     # Keep only resources shared by Piko infrastructure and NewX. This covers
     # Android locales as well as the default and Japanese resource overlays.

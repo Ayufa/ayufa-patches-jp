@@ -73,6 +73,8 @@ class BuildCombinedTests(unittest.TestCase):
                 "patches/src/main/kotlin/app/crimera/patches/twitter/Twitter.kt",
                 "patches/src/main/kotlin/app/morphe/patches/all/misc/updates/UpdatePatch.kt",
                 "patches/src/main/kotlin/app/revanced/patches/all/misc/export/ExportPatch.kt",
+                "patches/src/test/kotlin/app/crimera/patches/instagram/OriginalSignersPatchTest.kt",
+                "patches/src/test/kotlin/app/crimera/patches/newx/NewXPatchTest.kt",
                 "patches/src/main/resources/addresources/values/newx/strings.xml",
                 "patches/src/main/resources/addresources/values/shared/strings.xml",
                 "patches/src/main/resources/addresources/values/instagram/strings.xml",
@@ -108,11 +110,14 @@ class BuildCombinedTests(unittest.TestCase):
             ):
                 self.assertTrue((destination / relative).is_file(), relative)
                 self.assertEqual((destination / relative).read_text(encoding="utf-8"), relative)
+            self.assertTrue((destination / "patches/src/test/kotlin/app/crimera/patches/newx/NewXPatchTest.kt").is_file())
             for relative in (
                 "patches/src/main/kotlin/app/crimera/patches/instagram",
                 "patches/src/main/kotlin/app/crimera/patches/twitter",
                 "patches/src/main/kotlin/app/morphe/patches/all",
                 "patches/src/main/kotlin/app/revanced/patches/all",
+                "patches/src/test/kotlin/app/crimera/patches/instagram",
+                "patches/src/test/kotlin/app/crimera/patches/twitter",
                 "patches/src/main/resources/addresources/values/instagram",
                 "patches/src/main/resources/addresources/values/twitter",
                 "patches/src/main/resources/addresources/values/twitter-bring-back",
