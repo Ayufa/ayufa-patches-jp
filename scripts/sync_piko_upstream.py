@@ -1,79 +1,50 @@
 #!/usr/bin/env python3
-"""Safely sync the bundled Piko x-lite source copy from upstream.
-
-The script only fetches crimera/piko over HTTPS. It applies upstream diffs
-three-way to sources/piko so non-overlapping local translations and extensions
-survive. Any overlapping conflict aborts the run; it never pushes to upstream.
-"""
-
+"""Mirror stable crimera/piko main; preserve only the Japanese settings translation."""
 from __future__ import annotations
 
 import argparse
-import ast
 from collections import Counter
+import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import xml.etree.ElementTree as ET
-from pathlib import Path, PurePosixPath
+from pathlib import Path
+from typing import Iterable
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE_DIR = ROOT / "sources" / "piko"
-BASE_FILE = SOURCE_DIR / "UPSTREAM_BASE.md"
-VERIFY_FILE = ROOT / "scripts" / "verify_bundle.py"
-BUILD_FILE = ROOT / "build_combined.py"
 UPSTREAM_URL = "https://github.com/crimera/piko.git"
-UPSTREAM_BRANCH = "x-lite"
-PATCH_LIST = "patches-list.json"
+UPSTREAM_BRANCH = "main"
 ENGLISH_STRINGS = "patches/src/main/resources/addresources/values/newx/strings.xml"
 JAPANESE_STRINGS = "patches/src/main/resources/addresources/values-ja-rJP/newx/strings.xml"
+UPSTREAM_PATCH_LIST = "patches-list.json"
+PLACEHOLDER_PATTERN = re.compile(r"%(?:\d+\$)?[-+#0,(<]*\d*(?:\.\d+)?[sdif]|%%")
+BASE_COMMIT_PATTERN = re.compile(r"(?m)^- commit:\s*([0-9a-f]{40})\s*$")
 
 
-def git(*args: str, check: bool = True, input_text: str | None = None) -> subprocess.CompletedProcess[str]:
+def git(*args: str, cwd: Path = ROOT, check: bool = True) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        ["git", *args],
-        cwd=ROOT,
-        input=input_text,
-        text=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        check=check,
+        ["git", *args], cwd=cwd, text=True, stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE, check=check,
     )
 
 
-def is_excluded_upstream_path(path: str) -> bool:
-    """Return True for paths intentionally omitted from the bundled copy."""
-    path = PurePosixPath(path).as_posix().lstrip("./")
-    excluded_prefixes = (
-        "patches/src/main/kotlin/app/crimera/patches/instagram/",
-        "patches/src/main/kotlin/app/crimera/patches/twitter/",
-        "patches/src/main/kotlin/app/revanced/",
-        "extensions/instagram/",
-        "extensions/twitter/",
-        "extensions/all/",
-    )
-    if path.startswith(excluded_prefixes):
-        return True
-    if path == "patches/src/main/kotlin/app/morphe/patches/all/misc/updates/DisablePlayStoreUpdates.kt":
-        return True
-    resource_twitter = "patches/src/main/resources/twitter/"
-    if path.startswith(resource_twitter):
-        return not path.startswith(resource_twitter + "bringbacktwitter/")
-    resource_addresources = "patches/src/main/resources/addresources/"
-    if path.startswith(resource_addresources):
-        parts = path[len(resource_addresources):].split("/")
-        if len(parts) >= 2 and parts[1] in {"instagram", "twitter"}:
-            return True
-    return False
-
-
-def parse_base_commit() -> str:
-    text = BASE_FILE.read_text(encoding="utf-8")
-    match = re.search(r"^- commit:\s*([0-9a-f]{40})\s*$", text, re.M)
+def parse_base_commit(text: str) -> str:
+    match = BASE_COMMIT_PATTERN.search(text)
     if not match:
-        raise ValueError(f"No upstream base commit in {BASE_FILE}")
+        raise ValueError("No upstream base commit in sources/piko/UPSTREAM_BASE.md")
+    return match.group(1)
+
+
+def parse_version(properties: str) -> str:
+    match = re.search(r"(?m)^\s*version\s*=\s*(\S+)\s*$", properties)
+    if not match:
+        raise ValueError("Could not find Piko version in gradle.properties")
     return match.group(1)
 
 
@@ -87,8 +58,7 @@ def parse_patch_list(raw: str) -> list[dict]:
 
 def x_patch_entries(raw: str) -> list[dict]:
     entries = [
-        item
-        for item in parse_patch_list(raw)
+        item for item in parse_patch_list(raw)
         if isinstance(item, dict)
         and str(item.get("name", "")).startswith("NewX:")
         and any(
@@ -97,115 +67,22 @@ def x_patch_entries(raw: str) -> list[dict]:
             for package in (item.get("compatiblePackages") or [])
         )
     ]
-    names = [item["name"] for item in entries]
+    names = [str(item.get("name", "")) for item in entries]
     if not names or len(names) != len(set(names)):
         raise ValueError("Could not determine a unique NewX patch inventory from upstream")
     return entries
 
 
-def changed_paths(base: str, head: str) -> list[str]:
-    result = git("diff", "--no-renames", "--name-only", base, head)
-    return [line for line in result.stdout.splitlines() if line]
-
-
-def upstream_diff(base: str, head: str, paths: list[str]) -> str:
-    pieces: list[str] = []
-    for path in paths:
-        if is_excluded_upstream_path(path):
-            continue
-        result = git("diff", "--binary", "--full-index", "--no-renames", base, head, "--", path)
-        pieces.append(result.stdout)
-    return "".join(pieces)
-
-
-def literal_assignment(text: str, variable: str) -> tuple[object, re.Match[str]]:
-    match = re.search(
-        rf"^{re.escape(variable)}\s*=\s*(\[.*?^\])",
-        text,
-        re.M | re.S,
-    )
-    if not match:
-        raise ValueError(f"Could not find {variable} assignment")
-    return ast.literal_eval(match.group(1)), match
-
-
-def python_list_source(names: list[str], indent: str = "    ") -> str:
-    lines = ["["]
-    lines.extend(f"{indent}{name!r}," for name in names)
-    lines.append("]")
-    return "\n".join(lines)
-
-
-def update_source_inventory(upstream_names: list[str]) -> None:
-    """Update expected patch names and preserve the established list order."""
-    build_text = BUILD_FILE.read_text(encoding="utf-8")
-    old_order, build_match = literal_assignment(build_text, "UPSTREAM_X_LIST_ORDER")
-    if not isinstance(old_order, list):
-        raise ValueError("UPSTREAM_X_LIST_ORDER is not a list")
-    new_order = [name for name in old_order if name in upstream_names]
-    new_order.extend(name for name in upstream_names if name not in new_order)
-    if new_order != old_order:
-        build_text = (
-            build_text[:build_match.start(1)]
-            + python_list_source(new_order)
-            + build_text[build_match.end(1):]
-        )
-    build_text = build_text.replace(
-        "# The order of upstream crimera/piko-newx's published patches-list.json\n# (v3.73.0). The Morphe Gradle plugin emits the generated list sorted\n# by patch name instead; the generated X entries are reordered to\n# match upstream's published list so the released asset reads the\n# same. This is cosmetic only: the patcher sorts by name at runtime\n# regardless of the list order. Keep in sync with EXPECTED_X_ORDER in\n# scripts/verify_bundle.py.",
-        "# Preserve the established NewX display order. The sync script keeps\n# surviving entries in this order and appends new upstream x-lite entries\n# in their source-list order. This is cosmetic only: the patcher sorts by\n# name at runtime. Keep in sync with EXPECTED_X_ORDER in verify_bundle.py.",
-    )
-    BUILD_FILE.write_text(build_text, encoding="utf-8")
-
-    verify_text = VERIFY_FILE.read_text(encoding="utf-8")
-    old_expected_order, order_match = literal_assignment(verify_text, "EXPECTED_X_ORDER")
-    if not isinstance(old_expected_order, list):
-        raise ValueError("EXPECTED_X_ORDER is not a list")
-    verify_order = [name for name in old_expected_order if name in upstream_names]
-    verify_order.extend(name for name in upstream_names if name not in verify_order)
-    if verify_order != old_expected_order:
-        verify_text = (
-            verify_text[:order_match.start(1)]
-            + python_list_source(verify_order)
-            + verify_text[order_match.end(1):]
-        )
-
-    expected_match = re.search(
-        r"^EXPECTED_PATCHES\s*=\s*\{\n\s*\"com\.twitter\.android\"\s*:\s*\{.*?^\s*\},\n\}",
-        verify_text,
-        re.M | re.S,
-    )
-    if not expected_match:
-        raise ValueError("Could not find com.twitter.android EXPECTED_PATCHES")
-    current_expected = ast.literal_eval(expected_match.group(0).split("=", 1)[1].strip())
-    if set(current_expected.get("com.twitter.android", set())) != set(upstream_names):
-        names_source = "\n".join(f"            {name!r}," for name in sorted(upstream_names))
-        expected_replacement = (
-            'EXPECTED_PATCHES = {\n'
-            '    "com.twitter.android": {\n'
-            f"{names_source}\n"
-            "    },\n"
-            "}"
-        )
-        verify_text = (
-            verify_text[:expected_match.start()]
-            + expected_replacement
-            + verify_text[expected_match.end():]
-        )
-    verify_text = verify_text.replace(
-        "# The full listed patch inventory of the two source copies\n# (sources/piko @ 340dd02, sources/twitch @ v1.5.0 base). Patch names\n# are upstream's English names and are NEVER translated (the patcher\n# sorts execution by name; see docs/UPSTREAM.md). The X list is kept\n# in the exact order of upstream crimera/piko-newx v3.73.0's\n# published patches-list.json.",
-        "# Expected NewX names are refreshed from the upstream x-lite\n# patches-list.json by scripts/sync_piko_upstream.py. Names stay in\n# upstream English because the patcher sorts execution by name.",
-    )
-    verify_text = verify_text.replace(
-        "# Upstream crimera/piko-newx v3.73.0's published patches-list.json\n# order for X (the generated list must keep this order).",
-        "# Established NewX display order; the sync script appends new x-lite\n# names in source-list order and keeps this list aligned with build_combined.py.",
-    )
-    VERIFY_FILE.write_text(verify_text, encoding="utf-8")
+def xml_root(raw: str) -> ET.Element:
+    root = ET.fromstring(raw)
+    if root.tag != "resources":
+        raise ValueError("String resource root must be <resources>")
+    return root
 
 
 def xml_string_map(raw: str) -> dict[str, str]:
-    root = ET.fromstring(raw)
     result: dict[str, str] = {}
-    for node in root:
+    for node in xml_root(raw):
         if node.tag == "string" and node.get("name"):
             name = node.get("name", "")
             if name in result:
@@ -214,58 +91,145 @@ def xml_string_map(raw: str) -> dict[str, str]:
     return result
 
 
+def translatable_string_keys(raw: str) -> set[str]:
+    return {
+        node.get("name", "") for node in xml_root(raw)
+        if node.tag == "string" and node.get("name")
+        and node.get("translatable", "true").lower() != "false"
+    }
+
+
 def validate_placeholders(english: dict[str, str], japanese: dict[str, str]) -> None:
-    """Ensure existing translated keys retain the source format arguments."""
-    pattern = re.compile(r"%(?:\d+\$)?[-+#0,(<]*\d*(?:\.\d+)?[sdif]|%%")
     for key in sorted(english.keys() & japanese.keys()):
-        source_tokens = Counter(pattern.findall(english[key]))
-        translated_tokens = Counter(pattern.findall(japanese[key]))
-        if source_tokens != translated_tokens:
+        source = Counter(PLACEHOLDER_PATTERN.findall(english[key]))
+        translated = Counter(PLACEHOLDER_PATTERN.findall(japanese[key]))
+        if source != translated:
             raise ValueError(
                 f"Placeholder mismatch for string {key}: "
-                f"English={sorted(source_tokens.elements())}, "
-                f"Japanese={sorted(translated_tokens.elements())}"
+                f"English={sorted(source.elements())}, Japanese={sorted(translated.elements())}"
             )
 
 
-def read_git_file(revision: str, path: str) -> str:
-    return git("show", f"{revision}:{path}").stdout
+def _resource_index(root: ET.Element) -> dict[tuple[str, str], ET.Element]:
+    result: dict[tuple[str, str], ET.Element] = {}
+    for node in root:
+        name = node.get("name")
+        if name:
+            key = (node.tag, name)
+            if key in result:
+                raise ValueError(f"Duplicate resource entry: {node.tag}/{name}")
+            result[key] = node
+    return result
 
 
-def description_changes(base: str, head: str) -> list[str]:
-    old = {item["name"]: item.get("description") for item in x_patch_entries(read_git_file(base, PATCH_LIST))}
-    new = {item["name"]: item.get("description") for item in x_patch_entries(read_git_file(head, PATCH_LIST))}
-    changed = []
-    for name in new:
-        if name not in old:
-            changed.append(f"new patch: {name}")
-        elif old[name] != new[name]:
-            changed.append(f"description changed: {name}")
-    for name in old:
-        if name not in new:
-            changed.append(f"patch removed: {name}")
-    return changed
+def merge_japanese_settings(
+    local_raw: str | None,
+    english_raw: str,
+    upstream_japanese_raw: str | None,
+) -> tuple[str, list[str]]:
+    """Keep existing Japanese wording and fill new keys from upstream Japanese."""
+    english_root = xml_root(english_raw)
+    local_root = xml_root(local_raw) if local_raw else ET.Element("resources")
+    upstream_root = xml_root(upstream_japanese_raw) if upstream_japanese_raw else ET.Element("resources")
+    local_nodes = _resource_index(local_root)
+    upstream_nodes = _resource_index(upstream_root)
+    english_nodes = _resource_index(english_root)
+    merged = ET.Element("resources", dict(upstream_root.attrib))
+    missing: list[str] = []
 
+    for source_node in english_root:
+        name = source_node.get("name")
+        if not name:
+            continue
+        key = (source_node.tag, name)
+        chosen = local_nodes.get(key)
+        if chosen is None:
+            chosen = upstream_nodes.get(key)
+        if chosen is not None:
+            merged.append(ET.fromstring(ET.tostring(chosen, encoding="utf-8")))
+        elif source_node.tag == "string" and source_node.get("translatable", "true").lower() != "false":
+            missing.append(name)
 
-def changed_ui_strings(base: str, head: str) -> list[str]:
-    try:
-        old = xml_string_map(read_git_file(base, ENGLISH_STRINGS))
-        new = xml_string_map(read_git_file(head, ENGLISH_STRINGS))
-    except subprocess.CalledProcessError:
-        return []
-    return sorted(name for name in old.keys() & new.keys() if old[name] != new[name])
-
-
-def localization_coverage() -> tuple[list[str], int, int]:
-    english = xml_string_map((SOURCE_DIR / ENGLISH_STRINGS).read_text(encoding="utf-8"))
-    japanese_path = SOURCE_DIR / JAPANESE_STRINGS
-    japanese = xml_string_map(japanese_path.read_text(encoding="utf-8")) if japanese_path.exists() else {}
+    english = {
+        name: "".join(node.itertext())
+        for (tag, name), node in english_nodes.items() if tag == "string"
+    }
+    japanese = xml_string_map(ET.tostring(merged, encoding="unicode"))
     extra = sorted(set(japanese) - set(english))
     if extra:
         raise ValueError(f"Japanese resources contain keys absent upstream: {', '.join(extra)}")
     validate_placeholders(english, japanese)
-    missing = sorted(set(english) - set(japanese))
-    return missing, len(japanese.keys() & english.keys()), len(english)
+    ET.indent(merged, space="    ")
+    rendered = ET.tostring(merged, encoding="unicode", short_empty_elements=True)
+    return '<?xml version="1.0" encoding="utf-8"?>\n' + rendered + "\n", missing
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _tree_hashes(root: Path, exceptions: set[str] | None = None) -> dict[str, str]:
+    ignored = exceptions or set()
+    return {
+        path.relative_to(root).as_posix(): _sha256(path)
+        for path in root.rglob("*")
+        if path.is_file() and ".git" not in path.relative_to(root).parts
+        and path.relative_to(root).as_posix() not in ignored
+    }
+
+
+def assert_upstream_parity(upstream: Path, staged: Path) -> None:
+    exceptions = {"UPSTREAM_BASE.md", JAPANESE_STRINGS}
+    expected, actual = _tree_hashes(upstream, exceptions), _tree_hashes(staged, exceptions)
+    if expected != actual:
+        missing = sorted(set(expected) - set(actual))
+        extra = sorted(set(actual) - set(expected))
+        changed = sorted(path for path in set(expected) & set(actual) if expected[path] != actual[path])
+        raise ValueError(
+            "Piko source differs from upstream outside the Japanese settings resource "
+            f"and tracking record; missing={missing[:8]}, extra={extra[:8]}, changed={changed[:8]}"
+        )
+
+
+def write_base_record(staged: Path, commit: str, commit_date: str, version: str, previous: str) -> None:
+    (staged / "UPSTREAM_BASE.md").write_text(
+        "# Piko upstream base\n\n"
+        "This source snapshot follows the stable `main` branch of "
+        "[crimera/piko](https://github.com/crimera/piko). Upstream files are kept "
+        "as-is except the Japanese NewX settings resource, which preserves existing "
+        "Japanese wording and fills new keys from upstream Japanese where available.\n\n"
+        "- branch: main\n"
+        f"- version: {version}\n"
+        f"- commit: {commit}\n"
+        f"- commit-date: {commit_date}\n"
+        f"- previous-base: {previous}\n"
+        f"- localized-file: {JAPANESE_STRINGS}\n"
+        "- build-scope: NewX patches only; non-NewX modules are removed only in the "
+        "temporary build tree\n",
+        encoding="utf-8",
+    )
+
+
+def _read_optional(path: Path) -> str | None:
+    return path.read_text(encoding="utf-8") if path.is_file() else None
+
+
+def _setting_changes(old_raw: str | None, new_raw: str) -> tuple[list[str], list[str], list[str]]:
+    old, new = xml_string_map(old_raw) if old_raw else {}, xml_string_map(new_raw)
+    return (
+        sorted(set(new) - set(old)),
+        sorted(set(old) - set(new)),
+        sorted(key for key in set(old) & set(new) if old[key] != new[key]),
+    )
+
+
+def _format_keys(title: str, keys: Iterable[str]) -> list[str]:
+    items = list(keys)
+    return [f"### {title} ({len(items)})", "", *(f"- `{key}`" for key in items)] if items else []
 
 
 def write_summary(markdown: str) -> None:
@@ -275,22 +239,92 @@ def write_summary(markdown: str) -> None:
             stream.write(markdown.rstrip() + "\n")
 
 
-def update_base_record(old_base: str, head: str) -> None:
-    text = BASE_FILE.read_text(encoding="utf-8")
-    date = git("show", "-s", "--format=%cs", head).stdout.strip()
-    text, commit_count = re.subn(r"(?m)^- commit:\s*[0-9a-f]{40}\s*$", f"- commit: {head}", text, count=1)
-    text, date_count = re.subn(r"(?m)^- commit-date:.*$", f"- commit-date: {date}", text, count=1)
-    if commit_count != 1 or date_count != 1:
-        raise ValueError("Could not update commit fields in sources/piko/UPSTREAM_BASE.md")
-    note = (
-        f"- updated: {date} (automated x-lite sync: {old_base[:7]} → {head[:7]}; "
-        "excluded app paths remain omitted)\n"
-    )
-    insertion = re.search(r"(?m)^- commit-date:.*\n", text)
-    if not insertion:
-        raise ValueError("Could not locate commit-date line in upstream record")
-    text = text[:insertion.end()] + note + text[insertion.end():]
-    BASE_FILE.write_text(text, encoding="utf-8")
+def synchronize(upstream_url: str = UPSTREAM_URL, branch: str = UPSTREAM_BRANCH) -> int:
+    status = git("status", "--porcelain").stdout
+    if status:
+        print("ERROR: working tree must be clean before upstream synchronization:", file=sys.stderr)
+        print(status, file=sys.stderr)
+        return 2
+
+    base_path = SOURCE_DIR / "UPSTREAM_BASE.md"
+    previous_base = parse_base_commit(base_path.read_text(encoding="utf-8"))
+    previous_english = _read_optional(SOURCE_DIR / ENGLISH_STRINGS)
+    previous_japanese = _read_optional(SOURCE_DIR / JAPANESE_STRINGS)
+
+    with tempfile.TemporaryDirectory(prefix="piko-upstream-") as checkout_dir:
+        upstream = Path(checkout_dir) / "piko"
+        subprocess.run(
+            ["git", "clone", "--depth", "1", "--single-branch", "--branch", branch, upstream_url, str(upstream)],
+            check=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+        )
+        commit = git("rev-parse", "HEAD", cwd=upstream).stdout.strip()
+        commit_date = git("show", "-s", "--format=%cs", "HEAD", cwd=upstream).stdout.strip()
+        version = parse_version((upstream / "gradle.properties").read_text(encoding="utf-8"))
+        english_raw = (upstream / ENGLISH_STRINGS).read_text(encoding="utf-8")
+        upstream_japanese_raw = _read_optional(upstream / JAPANESE_STRINGS)
+        english_map = xml_string_map(english_raw)
+        translatable = translatable_string_keys(english_raw)
+        patch_entries = x_patch_entries((upstream / UPSTREAM_PATCH_LIST).read_text(encoding="utf-8"))
+        added, removed, changed = _setting_changes(previous_english, english_raw)
+        merged_japanese, missing = merge_japanese_settings(
+            previous_japanese, english_raw, upstream_japanese_raw
+        )
+
+        with tempfile.TemporaryDirectory(prefix=".piko-stage-", dir=ROOT) as stage_dir:
+            staged = Path(stage_dir) / "piko"
+            shutil.copytree(upstream, staged, ignore=shutil.ignore_patterns(".git"))
+            (staged / JAPANESE_STRINGS).parent.mkdir(parents=True, exist_ok=True)
+            (staged / JAPANESE_STRINGS).write_text(merged_japanese, encoding="utf-8")
+            write_base_record(staged, commit, commit_date, version, previous_base)
+            assert_upstream_parity(upstream, staged)
+
+            source_exceptions = {"UPSTREAM_BASE.md"}
+            if previous_base == commit and _tree_hashes(SOURCE_DIR, source_exceptions) == _tree_hashes(staged, source_exceptions):
+                print(f"Piko stable main is current at {commit[:7]} (v{version})")
+                write_summary(
+                    f"## Piko stable main sync\n\nNo source changes; `crimera/piko` `main` is at "
+                    f"`{commit[:7]}` (v{version}). Japanese settings: "
+                    f"{len(translatable) - len(missing)}/{len(translatable)} translated."
+                )
+                return 0
+
+            backup = SOURCE_DIR.with_name(".piko-source-backup")
+            if backup.exists():
+                shutil.rmtree(backup)
+            SOURCE_DIR.rename(backup)
+            try:
+                os.replace(staged, SOURCE_DIR)
+            except Exception:
+                if SOURCE_DIR.exists():
+                    shutil.rmtree(SOURCE_DIR)
+                backup.rename(SOURCE_DIR)
+                raise
+            else:
+                shutil.rmtree(backup)
+
+        changed_files = git("status", "--short").stdout.strip().splitlines()
+        print(f"Piko stable main: {previous_base[:7]} -> {commit[:7]} (v{version})")
+        print(f"NewX patches for X in upstream list: {len(patch_entries)}")
+        print(f"Japanese settings coverage: {len(translatable) - len(missing)}/{len(translatable)}")
+        for key in missing:
+            print(f"  untranslated setting (English fallback): {key}")
+
+        summary = [
+            "## Piko stable main sync", "",
+            f"Upstream `main`: `{previous_base[:7]}` → `{commit[:7]}` (Piko v{version}).",
+            f"NewX patches for X in the upstream list: {len(patch_entries)}.",
+            "Patch source and descriptions are copied from upstream; only the Japanese settings resource is localized.",
+            "",
+            f"Japanese settings coverage: {len(translatable) - len(missing)}/{len(translatable)} translatable strings.",
+        ]
+        summary.extend(_format_keys("New setting keys", added))
+        summary.extend(_format_keys("Changed English setting values", changed))
+        summary.extend(_format_keys("Removed setting keys", removed))
+        summary.extend(_format_keys("Untranslated settings (English fallback)", missing))
+        summary.extend(["", "### Changed files", "", *(f"- `{line}`" for line in changed_files)])
+        write_summary("\n".join(summary))
+        print("Prepared Piko stable main update; only settings wording needs review.")
+        return 0
 
 
 def main() -> int:
@@ -298,123 +332,14 @@ def main() -> int:
     parser.add_argument("--upstream-url", default=UPSTREAM_URL, help=argparse.SUPPRESS)
     parser.add_argument("--branch", default=UPSTREAM_BRANCH, help=argparse.SUPPRESS)
     args = parser.parse_args()
-
-    status = git("status", "--porcelain").stdout
-    if status:
-        print("ERROR: working tree must be clean before upstream synchronization:", file=sys.stderr)
-        print(status, file=sys.stderr)
-        return 2
-
-    old_base = parse_base_commit()
-    git("fetch", "--no-tags", "--no-recurse-submodules", args.upstream_url, args.branch)
-    head = git("rev-parse", "FETCH_HEAD").stdout.strip()
-    if not re.fullmatch(r"[0-9a-f]{40}", head):
-        raise ValueError(f"Invalid upstream commit: {head}")
-    if old_base == head:
-        print(f"Piko x-lite is already current at {head}")
-        write_summary(f"## Piko x-lite sync\n\nNo upstream changes; source copy already matches `{head[:7]}`.")
-        return 0
-    ancestor = git("merge-base", "--is-ancestor", old_base, head, check=False)
-    if ancestor.returncode != 0:
-        raise RuntimeError(
-            f"Recorded base {old_base} is not an ancestor of upstream {head}; "
-            "manual reconciliation is required."
-        )
-
-    all_paths = changed_paths(old_base, head)
-    omitted = [path for path in all_paths if is_excluded_upstream_path(path)]
-    included = [path for path in all_paths if not is_excluded_upstream_path(path)]
-    translations_to_review = description_changes(old_base, head)
-    changed_keys = changed_ui_strings(old_base, head)
-    names = [item["name"] for item in x_patch_entries(read_git_file(head, PATCH_LIST))]
-
-    print(f"Upstream: {old_base[:7]} -> {head[:7]}")
-    print(f"Included changed paths: {len(included)}; excluded upstream paths: {len(omitted)}")
-    if translations_to_review:
-        print("New or changed NewX inventory/descriptions require Japanese review:")
-        for item in translations_to_review:
-            print(f"  - {item}")
-    if changed_keys:
-        print("NewX settings strings whose English source changed (review Japanese translations):")
-        for key in changed_keys:
-            print(f"  - {key}")
-
-    patch = upstream_diff(old_base, head, included)
-    if patch:
-        applied = git(
-            "apply", "--3way", f"--directory={SOURCE_DIR.relative_to(ROOT).as_posix()}",
-            check=False, input_text=patch,
-        )
-        if applied.returncode != 0:
-            failure = (
-                "## Piko x-lite sync stopped\n\n"
-                f"Three-way application of `{old_base[:7]}..{head[:7]}` failed. "
-                "No upstream base was advanced and no sync PR should be opened.\n\n"
-                "### Conflicting or overlapping files\n\n````text\n"
-                f"{applied.stdout}{applied.stderr}`````\n\n"
-                "Resolve the source/translation or Ayufa extension conflict, then rerun the sync."
-            )
-            git("reset", "--hard", "HEAD", check=False)
-            write_summary(failure)
-            print(failure, file=sys.stderr)
-            return 1
-    else:
-        print("No changes in the bundled source scope; only the upstream base record will advance.")
-
-    try:
-        update_source_inventory(names)
-        update_base_record(old_base, head)
-        missing_keys, covered, total = localization_coverage()
-    except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError):
-        if git("status", "--porcelain").stdout:
-            git("reset", "--hard", "HEAD", check=False)
-        raise
-    if missing_keys:
-        print(f"Japanese settings coverage after sync: {covered}/{total}; missing keys fall back to English:")
-        for key in missing_keys:
-            print(f"  - {key}")
-    else:
-        print(f"Japanese settings coverage after sync: {covered}/{total}")
-
-    changed_after = git("status", "--short").stdout.strip()
-    summary_lines = [
-        "## Piko x-lite sync",
-        "",
-        f"Upstream advanced from `{old_base[:7]}` to `{head[:7]}`.",
-        f"Applied {len(included)} changed paths; omitted {len(omitted)} paths from excluded apps.",
-        "",
-        "### Translation review",
-        "",
-        f"Japanese settings strings covered: {covered}/{total}.",
-    ]
-    if missing_keys:
-        summary_lines.extend(["", "Missing Japanese setting keys (English fallback):", ""])
-        summary_lines.extend(f"- `{key}`" for key in missing_keys)
-    if changed_keys:
-        summary_lines.extend(["", "English settings values changed; review their Japanese counterparts:", ""])
-        summary_lines.extend(f"- `{key}`" for key in changed_keys)
-    if translations_to_review:
-        summary_lines.extend(["", "New or changed NewX patch descriptions/inventory:", ""])
-        summary_lines.extend(f"- {item}" for item in translations_to_review)
-    summary_lines.extend([
-        "",
-        "Review the Japanese wording and Ayufa-specific download extensions before merging. "
-        "This workflow opens a review PR; it does not publish a release.",
-        "",
-        "### Changed files",
-        "",
-    ])
-    summary_lines.extend(f"- `{line}`" for line in changed_after.splitlines())
-    write_summary("\n".join(summary_lines))
-    print(f"Prepared sync changes for {head}; review translations before merging.")
-    return 0
+    return synchronize(args.upstream_url, args.branch)
 
 
 if __name__ == "__main__":
     try:
         raise SystemExit(main())
     except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as error:
-        message = f"Piko x-lite sync failed: {error}"
-        write_summary(f"## Piko x-lite sync failed\n\n{message}")
+        message = f"Piko stable main sync failed: {error}"
+        write_summary(f"## Piko stable main sync failed\n\n{message}")
         print(message, file=sys.stderr)
         raise SystemExit(1)

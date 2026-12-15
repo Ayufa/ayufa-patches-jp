@@ -1,4 +1,4 @@
-# ayufa-patches-jp（Ayufa Patches JP）
+<p>
   <a href="https://morphe.software/add-source?github=Ayufa/ayufa-patches-jp">
     <img src="assets/add-to-morphe.svg" alt="Add to Morphe" height="48">
   </a>
@@ -6,73 +6,41 @@
 
 # ayufa-patches-jp（Ayufa Patches JP）
 
-X（旧Twitter）の [Morphe](https://morphe.software/) パッチを収録した、**非公式の日本語化バンドル（`.mpp`）** です。
+X（旧Twitter）向けの [Morphe](https://morphe.software/) パッチを収録した、非公式の日本語設定UIバンドル（`.mpp`）です。パッチ本体とパッチ一覧の説明文は、[crimera/piko](https://github.com/crimera/piko) の安定版 `main` のまま収録します。日本語にするのはPiko設定画面の文字列だけです。
 
-X 向けに `crimera/piko`（NewX）を本家プロジェクトからクローンして言語だけを日本語にした翻訳済みソースのコピーとして同梱しています（LINE は本家が公式に日本語対応したため v1.8.0 で、KakaoTalk は [Ayufa/ayufa-patches](https://github.com/Ayufa/ayufa-patches) へ移行したため v1.9.0 で収録を終了しました）。
-
-| 対象アプリ | パッチの出どころ | 日本語化の方式 |
+| 対象 | 上流 | このリポジトリでの変更 |
 | --- | --- | --- |
-| X（`com.twitter.android`） | [crimera/piko](https://github.com/crimera/piko) の `x-lite` ブランチ（NewX） | 翻訳済みソースのコピー（`sources/piko/`）。設定UIの日本語リソース追加＋パッチ説明の翻訳（パッチ名は本家の英語名のまま） |
+| X（`com.twitter.android`） | Piko `main` のNewX | `sources/piko/` に上流ソースを保持し、設定画面の日本語リソースのみ追加・更新 |
 
-パッチ本体の機能は各本家そのままです。本家へプルリクエストや Issue などの書き込みは一切しません（取り込みは読み取り専用の一方向のみ。詳しくは [docs/UPSTREAM.md](docs/UPSTREAM.md)）。
+## 収録内容と対応版について
 
-## 収録パッチ
+上流のNewXパッチを機能ごとに収録し、Morpheの一覧から選べます。パッチ名・説明・実装コードは上流のものを使い、このリポジトリでは翻訳・改変しません。
 
-Morphe のパッチ一覧には、本家のパッチが機能ごとに表示されます（X 51件）。使いたい機能を選んで適用でき、適用後の細かいオン・オフはアプリ内設定画面（NewX 設定）でも切り替えられます。
+Xの対象バージョンは上流Pikoの `COMPATIBILITY_NEW_X` 宣言を引き継ぎます。この宣言は上流コード上の対象一覧であり、実機での適用確認とは区別しています。リリースごとの宣言値は `build-metadata.json` に記録します。
 
-- **X（NewX）** — 広告除去、ダウンロード解放、タイムライン／プロフィールのカスタマイズなど、本家 x-lite のパッチ全51件。パッチの説明は日本語です（パッチ名は本家の英語名のまま。後述）。このコピーの最上位対応対象は **12.43.0-prod.01** です。12.48.1-prod.01 と 12.51.0-prod.01 は未収録です。
-
-Morphe Patcher 2.6.0 以上が必要です。再署名したアプリでは Google Play の課金は使えません。
+バンドルはPiko本家のGradleカタログにあるPatcherバージョンを使ってビルドします。ビルドに使ったPatcher-Versionは、公開バンドルのMANIFESTに記録されます。再署名したアプリではGoogle Playの課金は使えません。
 
 ## 使い方
 
-1. 上のボタンから Morphe にこのリポジトリをパッチソースとして追加します。
-2. 対応バージョンの X 公式 APK / APKM を選び、使いたいパッチを選択して適用・インストールします。
+1. 上のボタンからMorpheにこのリポジトリをパッチソースとして追加します。
+2. 利用するXのAPK/APKMとパッチを選び、適用します。
 
-[Releases](https://github.com/Ayufa/ayufa-patches-jp/releases) に `.mpp` パッチバンドル（`patches-<バージョン>.mpp`）と `patches-list.json`（収録パッチ一覧）が含まれます。端末／アプリの言語が日本語の場合に、日本語化した部分が日本語で表示されます。
+[Releases](https://github.com/Ayufa/ayufa-patches-jp/releases)には`.mpp`バンドルと収録パッチ一覧`patches-list.json`を掲載します。日本語の表示は端末またはアプリの言語設定に従います。
 
-## 仕組み
+## 同期とビルド
 
-ビルド（`build_combined.py`、GitHub Actions で実行）は次の流れです。本家をビルド時にクローンすることはなく、パッチを統合・改変する仕掛けもありません。
+GitHub Actionsが毎週Pikoの安定版`main`を確認し、更新があればレビュー用PRを作成します。同期スクリプトは、上流ソースの差分が設定画面の日本語リソースと追跡記録だけに限られることを検証します。
 
-1. このリポジトリに保持する X 側の翻訳済みソース（`sources/piko/`）を使い捨てのビルドツリーへコピーします。
-2. バンドル情報（名前・説明・配布元）をこのプロジェクトのものに書き換え、バージョンを設定して、1つの `.mpp` としてビルドします。
+ビルドでは、上流ソースを使い捨てツリーへコピーし、NewX以外のパッチ群と関連リソースをそのコピーから除きます。NewXのパッチコードや説明文は書き換えません。バンドル情報とリリース番号のみ一時ツリーで設定します。詳しくは[上流同期の方針](docs/UPSTREAM.md)を参照してください。
 
-本家 `crimera/piko` の `x-lite` 更新は GitHub Actions が毎週確認し、差分があればレビュー用の draft PR を作成します。同時に `main` / `dev` のNewX対応版も照合し、`x-lite` より新しければ実行サマリーに警告します。`main` / `dev` のコードや対応版数は自動で取り込みません。NewXの対応版を増やすには実装差分と Ayufa 独自の拡張を確認してから移植・検証が必要です。同期の詳細は [docs/UPSTREAM.md](docs/UPSTREAM.md) を参照してください。
+## 日本語化の範囲
 
-なお v1.1.x では、Morphe の一覧を「アプリごとに1パッチ」にまとめる傘パッチ構成を採用していましたが、内包する機能が1つでも失敗すると全体が適用されなくなる問題があったため、v1.2.0 でこの方式に戻しました。経緯は [docs/UPSTREAM.md](docs/UPSTREAM.md) にあります。
+- 日本語化するもの: Pikoの設定画面に表示される文字列リソース。
+- 翻訳しないもの: パッチ名、パッチ説明、パッチオプション、パッチコード。いずれも上流のままです。
+- 設定リソースに新しいキーが増えた場合、上流の日本語リソースがあれば補い、なければ英語表示として同期レポートに記録します。
 
-ビルド時の小さな適応（プラグイン世代差の吸収など）の内容は [docs/UPSTREAM.md](docs/UPSTREAM.md) に明記しています。
+詳細は[日本語化の範囲](docs/LOCALIZATION.md)をご覧ください。
 
-## 翻訳の範囲
+## バージョンとライセンス
 
-- ✅ Piko設定UI（`values/newx/strings.xml` 全486件）
-- ✅ Morphe の一覧に表示されるパッチの説明（X 全51件とも日本語）
-- ⬜ パッチ名（タイトル）: 本家の英語名のまま。Morphe のパッチャーはパッチを名前順に実行するため、名前を翻訳すると実行順序が本家と変わってしまいます。そのため名前は絶対に翻訳しません（恒久ルール。経緯は [docs/UPSTREAM.md](docs/UPSTREAM.md) の「既知の問題」）
-- ⬜ パッチのオプション（パッチ定義に埋め込まれたラベル・説明。英語のまま）
-- ⬜ X 側の拡張機能コード内に直書きされた一部のトースト文字列（英語のまま）
-- 英語のままにするもの: 設定キーなどの内部識別子、ブランド名・プロバイダー名、内部エラーやログの文字列
-
-詳しくは [docs/LOCALIZATION.md](docs/LOCALIZATION.md) を参照してください。
-
-## バージョン方針
-
-このバンドルは **独自のセマンティックバージョニング**（タグ `vX.Y.Z`）で管理し、上流（Piko／twitch-patched／morphe-patches）のバージョンとは連動しません。初回は v1.0.0 です。上流の更新を取り込んだら内容に応じてバージョンを上げてリリースします。手順と方針は [docs/UPSTREAM.md](docs/UPSTREAM.md) にあります。
-
-## 本家への配慮
-
-- 本家リポジトリ（crimera/piko、crimera/piko-newx、ryykitty/twitch-patched、andrewliang25/morphe-patches、AmpleReVanced/revanced-patches）への書き込みは一切しません。本家は読み取り専用（fetch／clone のみ）で参照します。
-- クレジットとライセンスは本家に従います（GPL-3.0。本家の NOTICE にある Morphe の名称制限もそのまま保持しています）。
-
-## ライセンス
-
-[GPL-3.0](LICENSE)。本家および上流プロジェクトの帰属表示は [NOTICE](NOTICE) と `sources/` 内の各ファイルに保持しています。このプロジェクトは X、Morphe の各プロジェクトとは無関係です。
-
-# Credits
-
-- [crimera](https://github.com/crimera) - Piko / piko-newx 本家
-- [ryykitty](https://github.com/ryykitty) - twitch-patched 本家（旧 Twitch パッチ）
-- [andrewliang25](https://github.com/andrewliang25) - morphe-patches（LINE パッチ）本家
-- [AmpleReVanced](https://github.com/AmpleReVanced) - revanced-patches（KakaoTalk パッチ）本家
-- [morphe](https://github.com/MorpheApp) - patcher
-- [revanced](https://github.com/ReVanced) - previous patcher
+このバンドルは独自のセマンティックバージョニング（タグ`vX.Y.Z`）で管理し、Pikoのバージョンとは連動しません。ライセンスは[GPL-3.0](LICENSE)です。上流プロジェクトの表示と帰属情報は[NOTICE](NOTICE)および`sources/`内に保持しています。このプロジェクトはXやMorpheの各プロジェクトとは無関係です。
