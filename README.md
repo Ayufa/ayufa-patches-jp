@@ -6,17 +6,17 @@
 
 # ayufa-patches-jp（Ayufa Patches JP）
 
-X（旧Twitter）向けの [Morphe](https://morphe.software/) パッチを収録した、非公式の日本語設定UIバンドル（`.mpp`）です。パッチ本体とパッチ一覧の説明文は、[crimera/piko](https://github.com/crimera/piko) の安定版 `main` のまま収録します。日本語にするのはPiko設定画面の文字列だけです。
+X（NewX / 旧Twitter）・Instagram・共通向けの [Morphe](https://morphe.software/) パッチを収録した、非公式の日本語設定UIバンドル（`.mpp`）です。パッチ本体とパッチ一覧の説明文は、[crimera/piko](https://github.com/crimera/piko) の `dev` ブランチ（全パッチ）のまま収録します。このリポジトリで独自に調整するのはPiko NewX設定画面の日本語文字列だけです（旧Twitter・Instagram・共通には上流の日本語リソースをそのまま収録します）。
 
 | 対象 | 上流 | このリポジトリでの変更 |
 | --- | --- | --- |
-| X（`com.twitter.android`） | Piko `main` のNewX | `sources/piko/` に上流ソースを保持し、設定画面の日本語リソースのみ追加・更新 |
+| X（NewX / 旧Twitter: `com.twitter.android`）、Instagram（`com.instagram.android`）、共通 | Piko `dev` の全パッチ | `sources/piko/` に上流ソースをそのまま保持し、NewX設定画面の日本語リソースのみ維持・更新 |
 
 ## 収録内容と対応版について
 
-上流のNewXパッチを機能ごとに収録し、Morpheの一覧から選べます。パッチ名・説明・実装コードは上流のものを使い、このリポジトリでは翻訳・改変しません。
+上流Pikoの全パッチ（NewX・旧Twitter・Instagram・共通）をそのまま収録し、Morpheの一覧から選べます。パッチ名・説明・実装コードは上流のものを使い、このリポジトリでは翻訳・改変しません。
 
-Xの対象バージョンは上流Pikoの `COMPATIBILITY_NEW_X` 宣言を引き継ぎます。この宣言は上流コード上の対象一覧であり、実機での適用確認とは区別しています。リリースごとの宣言値は `build-metadata.json` に記録します。
+各アプリの対象バージョンは上流Pikoの宣言をそのまま引き継ぎます。この宣言は上流コード上の対象一覧であり、実機での適用確認とは区別しています。リリースごとのNewX宣言値は `build-metadata.json` に記録します。
 
 バンドルはPiko本家のGradleカタログにあるPatcherバージョンを使ってビルドします。ビルドに使ったPatcher-Versionは、公開バンドルのMANIFESTに記録されます。再署名したアプリではGoogle Playの課金は使えません。
 
@@ -29,9 +29,9 @@ Xの対象バージョンは上流Pikoの `COMPATIBILITY_NEW_X` 宣言を引き�
 
 ## 同期とビルド
 
-GitHub Actionsが毎週Pikoの安定版`main`を確認し、更新があればレビュー用PRを作成します。同期スクリプトは、上流ソースの差分が設定画面の日本語リソースと追跡記録だけに限られることを検証します。
+GitHub Actionsが毎週Pikoの `dev` ブランチを確認し、更新があればレビュー用PRを作成します。同期スクリプトは、上流ソースの差分がNewX設定画面の日本語リソースと追跡記録だけに限られることを検証します。
 
-ビルドでは、上流ソースを使い捨てツリーへコピーし、NewX以外のパッチ群と関連リソースをそのコピーから除きます。NewXのパッチコードや説明文は書き換えません。バンドル情報とリリース番号のみ一時ツリーで設定します。詳しくは[上流同期の方針](docs/UPSTREAM.md)を参照してください。
+ビルドでは、上流ソースを使い捨てツリーへそのままコピーし、Pikoの全パッチ（NewX・旧Twitter・Instagram・共通）を除外せずにビルドします。パッチコードや説明文は書き換えません。バンドル情報とリリース番号のみ一時ツリーで設定します。詳しくは[上流同期の方針](docs/UPSTREAM.md)を参照してください。
 
 ## 日本語化の範囲
 

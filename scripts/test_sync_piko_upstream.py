@@ -8,8 +8,17 @@ import sync_piko_upstream as sync
 
 
 class SyncPikoUpstreamTests(unittest.TestCase):
-    def test_tracks_stable_main(self):
-        self.assertEqual(sync.UPSTREAM_BRANCH, "main")
+    def test_tracks_dev_branch(self):
+        self.assertEqual(sync.UPSTREAM_BRANCH, "dev")
+
+    def test_extracts_all_patches_including_cross_package_names(self):
+        source = '''{"patches":[
+            {"name":"NewX: One","compatiblePackages":[{"packageName":"com.twitter.android"}]},
+            {"name":"Change app icon","compatiblePackages":[{"packageName":"com.instagram.android"}]},
+            {"name":"Change app icon","compatiblePackages":[{"packageName":"com.twitter.android"}]}
+        ]}'''
+        entries = sync.all_patch_entries(source)
+        self.assertEqual(len(entries), 3)
 
     def test_extracts_only_newx_patches_for_x(self):
         source = '''{"patches":[

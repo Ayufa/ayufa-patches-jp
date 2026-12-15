@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Mirror stable crimera/piko main; preserve only the Japanese settings translation."""
+"""Mirror crimera/piko (dev); preserve only the Japanese NewX settings translation."""
 from __future__ import annotations
 
 import argparse
@@ -19,7 +19,7 @@ from typing import Iterable
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE_DIR = ROOT / "sources" / "piko"
 UPSTREAM_URL = "https://github.com/crimera/piko.git"
-UPSTREAM_BRANCH = "main"
+UPSTREAM_BRANCH = "dev"
 ENGLISH_STRINGS = "patches/src/main/resources/addresources/values/newx/strings.xml"
 JAPANESE_STRINGS = "patches/src/main/resources/addresources/values-ja-rJP/newx/strings.xml"
 UPSTREAM_PATCH_LIST = "patches-list.json"
@@ -54,6 +54,24 @@ def parse_patch_list(raw: str) -> list[dict]:
     if not isinstance(patches, list):
         raise ValueError("Upstream patches-list.json has no patches array")
     return patches
+
+
+def all_patch_entries(raw: str) -> list[dict]:
+    entries = [item for item in parse_patch_list(raw) if isinstance(item, dict)]
+    keys = [
+        (
+            str(item.get("name", "")),
+            tuple(sorted(
+                str(package["packageName"])
+                for package in (item.get("compatiblePackages") or [])
+                if isinstance(package, dict) and package.get("packageName")
+            )),
+        )
+        for item in entries
+    ]
+    if not keys or len(keys) != len(set(keys)):
+        raise ValueError("Could not determine a unique patch inventory from upstream")
+    return entries
 
 
 def x_patch_entries(raw: str) -> list[dict]:
@@ -195,21 +213,23 @@ def assert_upstream_parity(upstream: Path, staged: Path) -> None:
         )
 
 
-def write_base_record(staged: Path, commit: str, commit_date: str, version: str, previous: str) -> None:
+def write_base_record(
+    staged: Path, commit: str, commit_date: str, version: str, previous: str, branch: str = UPSTREAM_BRANCH
+) -> None:
     (staged / "UPSTREAM_BASE.md").write_text(
         "# Piko upstream base\n\n"
-        "This source snapshot follows the stable `main` branch of "
-        "[crimera/piko](https://github.com/crimera/piko). Upstream files are kept "
-        "as-is except the Japanese NewX settings resource, which preserves existing "
-        "Japanese wording and fills new keys from upstream Japanese where available.\n\n"
-        "- branch: main\n"
+        f"This source snapshot follows the `{branch}` branch of "
+        "[crimera/piko](https://github.com/crimera/piko). All upstream patches "
+        "(NewX, Twitter, Instagram, and shared) are kept as-is except the Japanese "
+        "NewX settings resource, which preserves existing Japanese wording and fills "
+        "new keys from upstream Japanese where available.\n\n"
+        f"- branch: {branch}\n"
         f"- version: {version}\n"
         f"- commit: {commit}\n"
         f"- commit-date: {commit_date}\n"
         f"- previous-base: {previous}\n"
         f"- localized-file: {JAPANESE_STRINGS}\n"
-        "- build-scope: NewX patches only; non-NewX modules are removed only in the "
-        "temporary build tree\n",
+        "- build-scope: All Piko patches (NewX, Twitter, Instagram, shared)\n",
         encoding="utf-8",
     )
 
@@ -239,12 +259,17 @@ def write_summary(markdown: str) -> None:
             stream.write(markdown.rstrip() + "\n")
 
 
-def synchronize(upstream_url: str = UPSTREAM_URL, branch: str = UPSTREAM_BRANCH) -> int:
-    status = git("status", "--porcelain").stdout
-    if status:
-        print("ERROR: working tree must be clean before upstream synchronization:", file=sys.stderr)
-        print(status, file=sys.stderr)
-        return 2
+def synchronize(
+    upstream_url: str = UPSTREAM_URL,
+    branch: str = UPSTREAM_BRANCH,
+    allow_dirty: bool = False,
+) -> int:
+    if not allow_dirty:
+        status = git("status", "--porcelain").stdout
+        if status:
+            print("ERROR: working tree must be clean before upstream synchronization:", file=sys.stderr)
+            print(status, file=sys.stderr)
+            return 2
 
     base_path = SOURCE_DIR / "UPSTREAM_BASE.md"
     previous_base = parse_base_commit(base_path.read_text(encoding="utf-8"))
@@ -264,7 +289,9 @@ def synchronize(upstream_url: str = UPSTREAM_URL, branch: str = UPSTREAM_BRANCH)
         upstream_japanese_raw = _read_optional(upstream / JAPANESE_STRINGS)
         english_map = xml_string_map(english_raw)
         translatable = translatable_string_keys(english_raw)
-        patch_entries = x_patch_entries((upstream / UPSTREAM_PATCH_LIST).read_text(encoding="utf-8"))
+        upstream_patch_list_raw = (upstream / UPSTREAM_PATCH_LIST).read_text(encoding="utf-8")
+        all_entries = all_patch_entries(upstream_patch_list_raw)
+        patch_entries = x_patch_entries(upstream_patch_list_raw)
         added, removed, changed = _setting_changes(previous_english, english_raw)
         merged_japanese, missing = merge_japanese_settings(
             previous_japanese, english_raw, upstream_japanese_raw
@@ -275,15 +302,15 @@ def synchronize(upstream_url: str = UPSTREAM_URL, branch: str = UPSTREAM_BRANCH)
             shutil.copytree(upstream, staged, ignore=shutil.ignore_patterns(".git"))
             (staged / JAPANESE_STRINGS).parent.mkdir(parents=True, exist_ok=True)
             (staged / JAPANESE_STRINGS).write_text(merged_japanese, encoding="utf-8")
-            write_base_record(staged, commit, commit_date, version, previous_base)
+            write_base_record(staged, commit, commit_date, version, previous_base, branch)
             assert_upstream_parity(upstream, staged)
 
             source_exceptions = {"UPSTREAM_BASE.md"}
             if previous_base == commit and _tree_hashes(SOURCE_DIR, source_exceptions) == _tree_hashes(staged, source_exceptions):
-                print(f"Piko stable main is current at {commit[:7]} (v{version})")
+                print(f"Piko {branch} is current at {commit[:7]} (v{version})")
                 write_summary(
-                    f"## Piko stable main sync\n\nNo source changes; `crimera/piko` `main` is at "
-                    f"`{commit[:7]}` (v{version}). Japanese settings: "
+                    f"## Piko `{branch}` sync\n\nNo source changes; `crimera/piko` `{branch}` is at "
+                    f"`{commit[:7]}` (v{version}). Japanese NewX settings: "
                     f"{len(translatable) - len(missing)}/{len(translatable)} translated."
                 )
                 return 0
@@ -303,19 +330,19 @@ def synchronize(upstream_url: str = UPSTREAM_URL, branch: str = UPSTREAM_BRANCH)
                 shutil.rmtree(backup)
 
         changed_files = git("status", "--short").stdout.strip().splitlines()
-        print(f"Piko stable main: {previous_base[:7]} -> {commit[:7]} (v{version})")
-        print(f"NewX patches for X in upstream list: {len(patch_entries)}")
-        print(f"Japanese settings coverage: {len(translatable) - len(missing)}/{len(translatable)}")
+        print(f"Piko {branch}: {previous_base[:7]} -> {commit[:7]} (v{version})")
+        print(f"All patches in upstream list: {len(all_entries)} (NewX: {len(patch_entries)})")
+        print(f"Japanese NewX settings coverage: {len(translatable) - len(missing)}/{len(translatable)}")
         for key in missing:
             print(f"  untranslated setting (English fallback): {key}")
 
         summary = [
-            "## Piko stable main sync", "",
-            f"Upstream `main`: `{previous_base[:7]}` → `{commit[:7]}` (Piko v{version}).",
-            f"NewX patches for X in the upstream list: {len(patch_entries)}.",
-            "Patch source and descriptions are copied from upstream; only the Japanese settings resource is localized.",
+            f"## Piko `{branch}` sync", "",
+            f"Upstream `{branch}`: `{previous_base[:7]}` → `{commit[:7]}` (Piko v{version}).",
+            f"Total patches in the upstream list: {len(all_entries)} (NewX: {len(patch_entries)}).",
+            "All upstream patches and descriptions are copied from upstream; only the Japanese NewX settings resource is customized.",
             "",
-            f"Japanese settings coverage: {len(translatable) - len(missing)}/{len(translatable)} translatable strings.",
+            f"Japanese NewX settings coverage: {len(translatable) - len(missing)}/{len(translatable)} translatable strings.",
         ]
         summary.extend(_format_keys("New setting keys", added))
         summary.extend(_format_keys("Changed English setting values", changed))
@@ -323,7 +350,7 @@ def synchronize(upstream_url: str = UPSTREAM_URL, branch: str = UPSTREAM_BRANCH)
         summary.extend(_format_keys("Untranslated settings (English fallback)", missing))
         summary.extend(["", "### Changed files", "", *(f"- `{line}`" for line in changed_files)])
         write_summary("\n".join(summary))
-        print("Prepared Piko stable main update; only settings wording needs review.")
+        print(f"Prepared Piko {branch} update; only settings wording needs review.")
         return 0
 
 
@@ -331,8 +358,9 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--upstream-url", default=UPSTREAM_URL, help=argparse.SUPPRESS)
     parser.add_argument("--branch", default=UPSTREAM_BRANCH, help=argparse.SUPPRESS)
+    parser.add_argument("--allow-dirty", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
-    return synchronize(args.upstream_url, args.branch)
+    return synchronize(args.upstream_url, args.branch, allow_dirty=args.allow_dirty)
 
 
 if __name__ == "__main__":

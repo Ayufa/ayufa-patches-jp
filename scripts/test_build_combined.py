@@ -62,7 +62,7 @@ class BuildCombinedTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Non-translatable settings differ"):
                 build.report_translation_coverage(root)
 
-    def test_prunes_non_newx_only_from_temporary_build_tree(self):
+    def test_preserves_all_piko_modules_in_temporary_build_tree(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             source = root / "source"
@@ -72,7 +72,6 @@ class BuildCombinedTests(unittest.TestCase):
                 "patches/src/main/kotlin/app/crimera/patches/instagram/Instagram.kt",
                 "patches/src/main/kotlin/app/crimera/patches/twitter/Twitter.kt",
                 "patches/src/main/kotlin/app/morphe/patches/all/misc/updates/UpdatePatch.kt",
-                "patches/src/main/kotlin/app/revanced/patches/all/misc/export/ExportPatch.kt",
                 "patches/src/test/kotlin/app/crimera/patches/instagram/OriginalSignersPatchTest.kt",
                 "patches/src/test/kotlin/app/crimera/patches/newx/NewXPatchTest.kt",
                 "patches/src/main/resources/addresources/values/newx/strings.xml",
@@ -101,36 +100,13 @@ class BuildCombinedTests(unittest.TestCase):
             finally:
                 build.PIKO_SOURCES = previous
 
-            for relative in (
-                "patches/src/main/kotlin/app/crimera/patches/newx/NewX.kt",
-                "patches/src/main/resources/addresources/values/newx/strings.xml",
-                "patches/src/main/resources/addresources/values/shared/strings.xml",
-                "patches/src/main/resources/newx/settings/icon.xml",
-                "extensions/newx/source.txt",
-                "extensions/shared/source.txt",
-            ):
-                self.assertTrue((destination / relative).is_file(), relative)
-                self.assertEqual((destination / relative).read_text(encoding="utf-8"), relative)
-            self.assertTrue((destination / "patches/src/test/kotlin/app/crimera/patches/newx/NewXPatchTest.kt").is_file())
-            for relative in (
-                "patches/src/main/kotlin/app/crimera/patches/instagram",
-                "patches/src/main/kotlin/app/crimera/patches/twitter",
-                "patches/src/main/kotlin/app/morphe/patches/all",
-                "patches/src/main/kotlin/app/revanced/patches/all",
-                "patches/src/test/kotlin/app/crimera/patches/instagram",
-                "patches/src/test/kotlin/app/crimera/patches/twitter",
-                "patches/src/main/resources/addresources/values/instagram",
-                "patches/src/main/resources/addresources/values/twitter",
-                "patches/src/main/resources/addresources/values/twitter-bring-back",
-                "patches/src/main/resources/instagram",
-                "patches/src/main/resources/twitter",
-                "extensions/all",
-                "extensions/instagram",
-                "extensions/twitter",
-                "patches-list.json",
-            ):
-                self.assertFalse((destination / relative).exists(), relative)
-            self.assertTrue((source / "patches/src/main/kotlin/app/crimera/patches/instagram/Instagram.kt").exists())
+            for relative in paths:
+                if relative == "patches-list.json":
+                    self.assertFalse((destination / relative).exists(), relative)
+                else:
+                    self.assertTrue((destination / relative).is_file(), relative)
+                    self.assertEqual((destination / relative).read_text(encoding="utf-8"), relative)
+            self.assertTrue((source / "patches-list.json").is_file())
 
 
 class VerifyBundleTests(unittest.TestCase):
@@ -145,26 +121,57 @@ class VerifyBundleTests(unittest.TestCase):
         }
         path.write_text(json.dumps({"patches": [entry]}), encoding="utf-8")
 
-    def test_newx_inventory_matches_upstream_names_descriptions_and_targets(self):
+    def test_inventory_matches_all_upstream_patches_including_shared_names(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             upstream = root / "upstream.json"
             built = root / "built.json"
-            self._write_list(upstream, "Upstream description")
-            self._write_list(built, "Upstream description")
-            self.assertEqual(verify.load_newx_patches(upstream), [{
-                "name": "NewX: Example",
-                "description": "Upstream description",
-                "packages": ("com.twitter.android",),
-                "targets": ("12.48.1-prod.01",),
-            }])
+            entries = [
+                {
+                    "name": "NewX: Example",
+                    "description": "Upstream description",
+                    "compatiblePackages": [{
+                        "packageName": "com.twitter.android",
+                        "targets": [{"version": "12.50.0-prod.01"}],
+                    }],
+                },
+                {
+                    "name": "Change app icon",
+                    "description": "Twitter icon",
+                    "compatiblePackages": [{
+                        "packageName": "com.twitter.android",
+                        "targets": [{"version": "12.19.1-release.0"}],
+                    }],
+                },
+                {
+                    "name": "Change app icon",
+                    "description": "Instagram icon",
+                    "compatiblePackages": [{
+                        "packageName": "com.instagram.android",
+                        "targets": [{"version": "458.0.0.58.163"}],
+                    }],
+                },
+                {
+                    "name": "Disable Play Store updates",
+                    "description": "Shared update blocker",
+                    "compatiblePackages": [
+                        {"packageName": "com.twitter.android", "targets": []},
+                        {"packageName": "com.instagram.android", "targets": []},
+                    ],
+                },
+            ]
+            upstream.write_text(json.dumps({"patches": entries}), encoding="utf-8")
+            built.write_text(json.dumps({"patches": entries}), encoding="utf-8")
             failures = []
             summary = {}
-            verify.verify_patch_inventory(
-                b"NewX: Example", built, upstream, failures, summary
-            )
+            dex = b"NewX: Example Change app icon Disable Play Store updates"
+            verify.verify_patch_inventory(dex, built, upstream, failures, summary)
             self.assertEqual(failures, [])
+            self.assertEqual(summary["listed_patch_count"], 4)
             self.assertEqual(summary["newx_patch_count"], 1)
+            self.assertEqual(summary["twitter_patch_count"], 1)
+            self.assertEqual(summary["instagram_patch_count"], 1)
+            self.assertEqual(summary["shared_patch_count"], 1)
 
     def test_inventory_rejects_description_drift(self):
         with tempfile.TemporaryDirectory() as temporary:

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify an Ayufa Patches JP bundle against the stable Piko source snapshot."""
+"""Verify an Ayufa Patches JP bundle against the full Piko source snapshot."""
 
 import argparse
 import json
@@ -11,9 +11,24 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SOURCE_ROOT = REPO_ROOT / "sources" / "piko"
-EXPECTED_EXTENSIONS = {"extensions/newx.mpe", "extensions/shared.mpe"}
+EXPECTED_EXTENSIONS = {
+    "extensions/all/versioncode/change-version-code.mpe",
+    "extensions/instagram.mpe",
+    "extensions/newx.mpe",
+    "extensions/shared.mpe",
+    "extensions/twitter.mpe",
+}
 JA_STRINGS_ENTRY = "addresources/values-ja-rJP/newx/strings.xml"
-DEX_CODE_MARKERS = [b"app/crimera/patches/newx", b"newx.timeline.hide_post_dividers"]
+ADDITIONAL_JA_STRINGS_ENTRIES = (
+    "addresources/values-ja-rJP/instagram/strings.xml",
+    "addresources/values-ja-rJP/twitter/strings.xml",
+    "addresources/values-ja-rJP/shared/strings.xml",
+)
+DEX_CODE_MARKERS = [
+    b"app/crimera/patches/newx",
+    b"app/crimera/patches/twitter",
+    b"app/crimera/patches/instagram",
+]
 PLACEHOLDER_PATTERN = re.compile(r"%(?:\d+\$)?[-+#0,(<]*\d*(?:\.\d+)?[sdif]|%%")
 
 
@@ -58,19 +73,57 @@ def _targets(entry: dict) -> tuple[str, ...]:
     return tuple(sorted(result))
 
 
-def load_newx_patches(path: Path) -> list[dict]:
+def _normalize_patch(entry: dict) -> dict:
+    return {
+        "name": str(entry.get("name", "")),
+        "description": entry.get("description"),
+        "packages": _packages(entry),
+        "targets": _targets(entry),
+    }
+
+
+def _patch_key(entry: dict) -> tuple[str, tuple[str, ...]]:
+    return (entry["name"], entry["packages"])
+
+
+def load_all_patches(path: Path) -> list[dict]:
     data = json.loads(path.read_text(encoding="utf-8"))
+    return [_normalize_patch(entry) for entry in _patches_from_data(data)]
+
+
+def load_newx_patches(path: Path) -> list[dict]:
     return [
-        {
-            "name": str(entry["name"]),
-            "description": entry.get("description"),
-            "packages": _packages(entry),
-            "targets": _targets(entry),
-        }
-        for entry in _patches_from_data(data)
-        if str(entry.get("name", "")).startswith("NewX:")
-        and "com.twitter.android" in _packages(entry)
+        entry
+        for entry in load_all_patches(path)
+        if entry["name"].startswith("NewX:")
+        and "com.twitter.android" in entry["packages"]
     ]
+
+
+def _count_patch_categories(patches: list[dict]) -> dict[str, int]:
+    newx = 0
+    twitter = 0
+    instagram = 0
+    shared = 0
+    for entry in patches:
+        pkgs = set(entry["packages"])
+        if len(pkgs) > 1 or not pkgs:
+            shared += 1
+        elif entry["name"].startswith("NewX:") and "com.twitter.android" in pkgs:
+            newx += 1
+        elif pkgs == {"com.twitter.android"}:
+            twitter += 1
+        elif pkgs == {"com.instagram.android"}:
+            instagram += 1
+        else:
+            shared += 1
+    return {
+        "total": len(patches),
+        "newx": newx,
+        "twitter": twitter,
+        "instagram": instagram,
+        "shared": shared,
+    }
 
 
 def _xml_strings(path: Path) -> tuple[dict[str, str], set[str]]:
@@ -144,6 +197,12 @@ def verify_settings(archive: zipfile.ZipFile, failures: list[str], summary: dict
         if source_placeholders != translated_placeholders:
             fail(f"Japanese setting placeholder mismatch: {key}", failures)
 
+    archive_names = set(archive.namelist())
+    for entry in ADDITIONAL_JA_STRINGS_ENTRIES:
+        source_file = source_root / "patches/src/main/resources" / entry
+        if source_file.is_file() and entry not in archive_names:
+            fail(f"Upstream Japanese settings resource missing from bundle: {entry}", failures)
+
 
 def verify_patch_inventory(
     dex: bytes,
@@ -154,59 +213,56 @@ def verify_patch_inventory(
 ) -> None:
     expected: list[dict] = []
     if upstream_list_path and upstream_list_path.is_file():
-        expected = load_newx_patches(upstream_list_path)
+        expected = load_all_patches(upstream_list_path)
         if not expected:
-            fail("Upstream patch list contains no NewX X patches", failures)
+            fail("Upstream patch list contains no patches", failures)
 
     if built_list_path and built_list_path.is_file():
-        built_data = json.loads(built_list_path.read_text(encoding="utf-8"))
-        all_built = _patches_from_data(built_data)
-        actual = [
-            {
-                "name": str(entry.get("name", "")),
-                "description": entry.get("description"),
-                "packages": _packages(entry),
-                "targets": _targets(entry),
-            }
-            for entry in all_built
-            if str(entry.get("name", "")).startswith("NewX:")
-            and "com.twitter.android" in _packages(entry)
-        ]
-        if len(actual) != len(all_built):
-            fail("Built patch list includes entries outside the NewX X scope", failures)
-        if len({entry["name"] for entry in actual}) != len(actual):
-            fail("Built patch list contains duplicate NewX patch names", failures)
-        actual_by_name = {entry["name"]: entry for entry in actual}
+        actual = load_all_patches(built_list_path)
+        actual_keys = [_patch_key(entry) for entry in actual]
+        if len(set(actual_keys)) != len(actual_keys):
+            fail("Built patch list contains duplicate (name, packages) entries", failures)
+        actual_by_key = {_patch_key(entry): entry for entry in actual}
         if expected:
-            expected_by_name = {entry["name"]: entry for entry in expected}
-            if actual_by_name != expected_by_name:
-                missing = sorted(set(expected_by_name) - set(actual_by_name))
-                extra = sorted(set(actual_by_name) - set(expected_by_name))
+            expected_by_key = {_patch_key(entry): entry for entry in expected}
+            if actual_by_key != expected_by_key:
+                missing = sorted(set(expected_by_key) - set(actual_by_key))
+                extra = sorted(set(actual_by_key) - set(expected_by_key))
                 changed = sorted(
-                    name for name in set(actual_by_name) & set(expected_by_name)
-                    if actual_by_name[name] != expected_by_name[name]
+                    key for key in set(actual_by_key) & set(expected_by_key)
+                    if actual_by_key[key] != expected_by_key[key]
                 )
                 fail(
-                    "Built NewX patch list differs from upstream: "
-                    f"missing={missing}, extra={extra}, changed={changed}",
+                    "Built patch list differs from upstream: "
+                    f"missing={missing[:10]}, extra={extra[:10]}, changed={changed[:10]}",
                     failures,
                 )
             else:
-                ok(f"{len(actual)} NewX patch names, descriptions, and targets match upstream")
+                ok(f"All {len(actual)} patch names, descriptions, and targets match upstream")
         else:
-            ok(f"Built patch list contains {len(actual)} NewX X patches")
+            ok(f"Built patch list contains {len(actual)} patches")
         for entry in actual:
             if entry["name"].encode("utf-8") not in dex:
                 fail(f"Listed patch name missing from classes.dex: {entry['name']}", failures)
-        summary["newx_patch_count"] = len(actual)
+        counts = _count_patch_categories(actual)
+        summary["listed_patch_count"] = counts["total"]
+        summary["newx_patch_count"] = counts["newx"]
+        summary["twitter_patch_count"] = counts["twitter"]
+        summary["instagram_patch_count"] = counts["instagram"]
+        summary["shared_patch_count"] = counts["shared"]
         summary["listed_patches"] = actual
     elif expected:
         missing = [entry["name"] for entry in expected if entry["name"].encode("utf-8") not in dex]
         if missing:
-            fail(f"Upstream NewX patch names missing from classes.dex: {missing}", failures)
+            fail(f"Upstream patch names missing from classes.dex: {missing[:10]}", failures)
         else:
-            ok(f"All {len(expected)} upstream NewX patch names found in classes.dex")
-        summary["newx_patch_count"] = len(expected)
+            ok(f"All {len(expected)} upstream patch names found in classes.dex")
+        counts = _count_patch_categories(expected)
+        summary["listed_patch_count"] = counts["total"]
+        summary["newx_patch_count"] = counts["newx"]
+        summary["twitter_patch_count"] = counts["twitter"]
+        summary["instagram_patch_count"] = counts["instagram"]
+        summary["shared_patch_count"] = counts["shared"]
         summary["listed_patches"] = expected
     else:
         fail("No patch list was supplied and no upstream inventory is available", failures)
@@ -276,12 +332,17 @@ def main() -> int:
             fail("MANIFEST has no Patcher-Version", failures)
 
     verify_patch_inventory(dex, built_list, upstream_list, failures, summary)
-    summary["listed_patch_count"] = summary.get("newx_patch_count", 0)
 
     summary_path = Path(args.summary) if args.summary else bundle_path.parent / "bundle-summary.json"
     summary_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"summary written: {summary_path}")
-    print(f"patches: NewX (X) = {summary['listed_patch_count']}")
+    print(
+        f"patches: total = {summary.get('listed_patch_count', 0)} "
+        f"(NewX = {summary.get('newx_patch_count', 0)}, "
+        f"Twitter = {summary.get('twitter_patch_count', 0)}, "
+        f"Instagram = {summary.get('instagram_patch_count', 0)}, "
+        f"shared = {summary.get('shared_patch_count', 0)})"
+    )
     if failures:
         print(f"\n{len(failures)} check(s) FAILED")
         return 1

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Build the Ayufa Patches JP bundle from the stable Piko main snapshot.
+"""Build the Ayufa Patches JP bundle from the full Piko source snapshot.
 
-The source snapshot is an upstream copy. Its only localized source file is
-Piko's Japanese NewX settings resource. Build preparation removes non-NewX
-patch packages and resources from a throwaway tree; NewX patch code and
-patch descriptions are not rewritten.
+The source snapshot is an upstream copy (all Piko patches: NewX, Twitter,
+Instagram, and shared). Its only localized override is Piko's Japanese NewX
+settings resource; upstream Japanese settings for other modules are included
+as-is. Patch code and patch descriptions are not rewritten.
 """
 
 import argparse
@@ -26,7 +26,7 @@ JAPANESE_STRINGS = "patches/src/main/resources/addresources/values-ja-rJP/newx/s
 UPSTREAM_PATCH_LIST = "patches-list.json"
 
 BUNDLE_NAME = "Ayufa Patches JP"
-BUNDLE_DESCRIPTION = "X (NewX) の Morphe パッチを収録した日本語化バンドル"
+BUNDLE_DESCRIPTION = "Piko（X / NewX・旧Twitter・Instagram）の全Morpheパッチを収録した日本語化バンドル"
 BUNDLE_SOURCE = "https://github.com/Ayufa/ayufa-patches-jp"
 BUNDLE_AUTHOR = "Ayufa"
 BUNDLE_CONTACT = ""
@@ -36,10 +36,17 @@ BUNDLE_LICENSE = "GNU General Public License v3.0"
 
 @dataclass
 class CombinedBuild:
+    piko_branch: str
     piko_commit: str
     piko_version: str
     declared_x_targets: tuple[str, ...]
     patches_list: Path | None = None
+
+
+def piko_base_branch() -> str:
+    text = PIKO_BASE_FILE.read_text(encoding="utf-8")
+    match = re.search(r"(?m)^- branch:\s*(\S+)\s*$", text)
+    return match.group(1) if match else "dev"
 
 
 def piko_base_commit() -> str:
@@ -86,44 +93,13 @@ def _remove_tree(path: Path) -> None:
 
 
 def prepare_build_tree(piko_directory: Path) -> None:
-    """Create a NewX-only build tree without editing any NewX source file."""
+    """Create a full Piko build tree without pruning any upstream patch module."""
     _copy_tree(PIKO_SOURCES, piko_directory)
-
-    package_root = piko_directory / "patches/src/main/kotlin/app/crimera/patches"
-    for package in ("instagram", "twitter"):
-        _remove_tree(package_root / package)
-    kotlin_root = piko_directory / "patches/src/main/kotlin"
-    for shared_patch_directory in kotlin_root.glob("**/patches/all"):
-        _remove_tree(shared_patch_directory)
-    test_root = piko_directory / "patches/src/test/kotlin"
-    test_package_root = test_root / "app/crimera/patches"
-    for package in ("instagram", "twitter"):
-        _remove_tree(test_package_root / package)
-    for shared_test_directory in test_root.glob("**/patches/all"):
-        _remove_tree(shared_test_directory)
-
-    # Keep only resources shared by Piko infrastructure and NewX. This covers
-    # Android locales as well as the default and Japanese resource overlays.
-    addresources = piko_directory / "patches/src/main/resources/addresources"
-    for locale in addresources.glob("values*"):
-        if not locale.is_dir():
-            continue
-        for app_resources in locale.iterdir():
-            if app_resources.is_dir() and app_resources.name not in {"newx", "shared"}:
-                _remove_tree(app_resources)
-
-    resources_root = piko_directory / "patches/src/main/resources"
-    for package in ("instagram", "twitter"):
-        _remove_tree(resources_root / package)
-
-    extensions = piko_directory / "extensions"
-    for extension in ("all", "instagram", "twitter"):
-        _remove_tree(extensions / extension)
 
     # A source-owned list would be stale and could accidentally describe a
     # different build; only publish the list generated from this build.
     _remove_tree(piko_directory / UPSTREAM_PATCH_LIST)
-    print("Prepared temporary tree with NewX patches and shared runtime only")
+    print("Prepared temporary tree with all Piko patches (NewX, Twitter, Instagram, shared)")
 
 
 def report_translation_coverage(piko_directory: Path) -> None:
@@ -233,6 +209,7 @@ def build_combined(bundle_version: str, output: str | None = None) -> CombinedBu
     output_path = Path(output)
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
+    base_branch = piko_base_branch()
     base_commit = piko_base_commit()
     piko_version = parse_piko_version((PIKO_SOURCES / "gradle.properties").read_text(encoding="utf-8"))
     declared_targets = get_declared_x_targets((PIKO_SOURCES / CONSTANTS).read_text(encoding="utf-8"))
@@ -274,7 +251,7 @@ def build_combined(bundle_version: str, output: str | None = None) -> CombinedBu
         except subprocess.CalledProcessError as error:
             print(f"WARNING: generatePatchesList failed ({error}); continuing")
 
-    return CombinedBuild(base_commit, piko_version, declared_targets, patch_list)
+    return CombinedBuild(base_branch, base_commit, piko_version, declared_targets, patch_list)
 
 
 def main() -> None:
@@ -289,12 +266,12 @@ def main() -> None:
     metadata_path = Path(args.metadata) if args.metadata else output_path.parent / "build-metadata.json"
     metadata = {
         "version": args.version,
-        "piko_branch": "main",
+        "piko_branch": result.piko_branch,
         "piko_version": result.piko_version,
         "piko_commit": result.piko_commit,
-        "piko_source": "sources/piko (upstream copy; Japanese NewX settings resource only)",
+        "piko_source": "sources/piko (full upstream copy; Japanese NewX settings resource customized)",
         "x_targets_declared_by_upstream": list(result.declared_x_targets),
-        "included_patch_scope": "NewX (com.twitter.android)",
+        "included_patch_scope": "All Piko patches (NewX, Twitter, Instagram, shared)",
         "patches_list_generated": result.patches_list is not None,
     }
     metadata_path.write_text(json.dumps(metadata, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
