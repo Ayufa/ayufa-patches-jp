@@ -1,22 +1,11 @@
-# 取り込み元（ベース）の記録
+# Piko upstream base
 
-この `sources/piko/` は、本家 [crimera/piko](https://github.com/crimera/piko) の
-`x-lite` ブランチのソースツリーをコピーし、表示文字列を日本語化したものです
-（方式はリポジトリの `docs/UPSTREAM.md` / `docs/LOCALIZATION.md` を参照）。
-本家へは読み取り専用の一方向のみで、書き込みは一切しません。
+This source snapshot follows the `dev` branch of [crimera/piko](https://github.com/crimera/piko). All upstream patches (NewX, Twitter, Instagram, and shared) are kept as-is except the Japanese NewX settings resource, which preserves existing Japanese wording and fills new keys from upstream Japanese where available.
 
-- branch: x-lite
-- commit: 340dd024aa889a5e116550039eafceeb45a85107
-- commit-date: 2026-11-01
-- recorded: 2026-11-05（v1.2.0 で「ビルド時クローン＋オーバーレイ」から
-  「翻訳済みソースのコピーを保持」へ移行した時点のベース）
-
-コピー時に取り除いたもの（従来のビルド時 cleanup と同一）:
-
-- `patches/src/main/kotlin/app/crimera/patches/instagram/` と `.../twitter/`、
-  `patches/src/main/kotlin/app/revanced/`
-- `extensions/instagram/` と `extensions/twitter/`
-- `patches/src/main/resources/twitter/` のうち `bringbacktwitter` 以外
-- `patches/src/main/resources/addresources/` 配下の `*/instagram` と `*/twitter`
-
-本家の更新を取り込んだら、このファイルの commit を更新してください。
+- branch: dev
+- version: 3.13.0-dev.2
+- commit: 4fa7bf222368241896781e23aec3280385d9fd5d
+- commit-date: 2026-12-13
+- previous-base: 969c49f4e2b5d5e78e5ff8cf449299c40b620652
+- localized-file: patches/src/main/resources/addresources/values-ja-rJP/newx/strings.xml
+- build-scope: All Piko patches (NewX, Twitter, Instagram, shared)

@@ -29,9 +29,10 @@ import app.crimera.patches.common.scopedMatchAll
 import app.crimera.patches.common.valueReachesRegister
 import app.morphe.patcher.Fingerprint
 import app.morphe.patcher.extensions.InstructionExtensions.instructions
-import app.morphe.patcher.patch.BytecodePatchContext
 import app.morphe.patcher.patch.PatchException
-import app.morphe.patcher.patch.bytecodePatch
+import app.morphe.patcher.patch.classDefByOrNull
+import app.morphe.patcher.patch.mutableClassDefBy
+import app.morphe.patcher.patch.patch
 import app.morphe.patcher.string
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
 import app.morphe.patcher.util.getReference
@@ -132,12 +133,15 @@ private data class NativeDownloadHook(
 
 @Suppress("unused")
 val newXNativeDownloadRedirectPatch =
-    bytecodePatch(
+    patch(
         name = "NewX: Redirect downloads to chosen folder",
-        description = "NewX標準のダウンロードボタンで保存するメディアを、ダウンロード機能で選んだフォルダへ、設定したファイル名テンプレートで保存します。",
+        description =
+            "Saves media downloaded with NewX's own download buttons into the folders chosen " +
+                "for the download feature, using the configured filename template.",
     ) {
         unsupportedOnMount()
         compatibleWith(COMPATIBILITY_NEW_X)
+        category("NewX patches")
         dependsOn(
             newXInlineDownloadButtonPatch,
             newXTimelineModelResolutionPatch,
@@ -172,7 +176,6 @@ val newXNativeDownloadRedirectPatch =
         }
     }
 
-context(context: BytecodePatchContext)
 private fun resolveNativeDownloader(): ResolvedNewXNativeDownloader {
     val mimeResolverMatch =
         requireExactlyOne(
@@ -180,7 +183,7 @@ private fun resolveNativeDownloader(): ResolvedNewXNativeDownloader {
             DownloadMimeResolverFingerprint.scopedMatchAll(),
         )
     val downloader = mimeResolverMatch.originalClassDef
-    val mutableDownloader = context.mutableClassDefBy(downloader.type)
+    val mutableDownloader = mutableClassDefBy(downloader.type)
 
     val videoDownload =
         requireExactlyOne(
@@ -360,7 +363,6 @@ private fun resolveVideoDownloadHook(
     )
 }
 
-context(context: BytecodePatchContext)
 private fun resolveVideoTabHooks(
     downloader: ResolvedNewXNativeDownloader,
     postDescriptor: String,
@@ -462,7 +464,6 @@ private fun downloadBranchStart(
  * Resolves the post source for both video-tab dispatches. The receiver must still be the handler
  * at each dispatch, because the injected hook re-reads the wrapper from it at that point.
  */
-context(context: BytecodePatchContext)
 private fun resolveVideoTabPost(
     method: MutableMethod,
     postDescriptor: String,
@@ -471,7 +472,7 @@ private fun resolveVideoTabPost(
     watermarkedDispatchIndex: Int,
     nativeDispatchIndex: Int,
 ): HandlerPostSource {
-    val handlerClass = context.mutableClassDefBy(method.definingClass)
+    val handlerClass = mutableClassDefBy(method.definingClass)
     val tuple = resolveVideoTabPostTuple(
         method = method,
         handlerFields = handlerClass.fields,
@@ -479,9 +480,10 @@ private fun resolveVideoTabPost(
         postResultField = postResultField,
         watermarkedDispatch = watermarkedDispatch,
         watermarkedDispatchIndex = watermarkedDispatchIndex,
-        classFor = { type -> context.classDefByOrNull(type) },
+        classFor = { type -> classDefByOrNull(type) },
+        handlerMethods = handlerClass.methods,
     )
-    val postAccessor = context.mutableClassDefBy(tuple.containerField.type).resolveFieldAccessor(
+    val postAccessor = mutableClassDefBy(tuple.containerField.type).resolveFieldAccessor(
         tuple.postField,
         "video-tab timeline post",
     )
@@ -510,6 +512,7 @@ internal fun resolveVideoTabPostTuple(
     watermarkedDispatch: MethodReference,
     watermarkedDispatchIndex: Int,
     classFor: (String) -> ClassDef?,
+    handlerMethods: Collection<Method> = emptyList(),
 ): ResolvedVideoTabPostTuple {
     val instructions = method.implementation?.instructions?.toList()
         ?: throw PatchException("NewX video-tab handler has no implementation: $method")
@@ -595,9 +598,165 @@ internal fun resolveVideoTabPostTuple(
             }
         }
     }
+    if (candidatePaths.isNotEmpty() || handlerMethods.isEmpty()) {
+        return requireExactlyOne(
+            "NewX video-tab post source on watermarked download path in $method",
+            candidatePaths,
+        )
+    }
+    // 12.49+ extracts the download body into a helper on the same controller class that receives
+    // the canonical post as a parameter from the event dispatcher's ProgressEvent wrapper field.
+    return resolveExtractedVideoTabPostTuple(
+        method = method,
+        instructions = instructions,
+        instanceFields = instanceFields,
+        handlerMethods = handlerMethods,
+        postDescriptor = postDescriptor,
+        postResultField = postResultField,
+        postMetadataCalls = postMetadataCalls,
+        watermarkedDispatchIndex = watermarkedDispatchIndex,
+        classFor = classFor,
+    )
+}
+
+private fun resolveExtractedVideoTabPostTuple(
+    method: Method,
+    instructions: List<Instruction>,
+    instanceFields: Collection<Field>,
+    handlerMethods: Collection<Method>,
+    postDescriptor: String,
+    postResultField: FieldReference,
+    postMetadataCalls: List<Pair<Int, MethodReference>>,
+    watermarkedDispatchIndex: Int,
+    classFor: (String) -> ClassDef?,
+): ResolvedVideoTabPostTuple {
+    val paramTypes = method.parameterTypes.map(CharSequence::toString)
+    val paramRegisters = paramTypes.runningFold(method.p0Register + 1) { reg, type ->
+        reg + if (type == "J" || type == "D") 2 else 1
+    }
+    val metadataParamTuples = postMetadataCalls.flatMap { (metadataCallIndex, metadataCall) ->
+        val metadataPostType = metadataCall.parameterTypes[1].toString()
+        val metadataPostReg = instructions[metadataCallIndex].registersUsed[1]
+        val metadataResultIndex = metadataCallIndex + 1
+        if (instructions.getOrNull(metadataResultIndex)?.opcode != Opcode.MOVE_RESULT_OBJECT) {
+            return@flatMap emptyList()
+        }
+        val metadataResultReg = (instructions[metadataResultIndex] as OneRegisterInstruction).registerA
+        val watermarkedPayloadReg = instructions[watermarkedDispatchIndex].registersUsed.getOrNull(3)
+            ?: return@flatMap emptyList()
+        if (!method.provesValueFromInstructionOnSourcePaths(
+                metadataResultIndex,
+                metadataResultReg,
+                watermarkedDispatchIndex,
+                watermarkedPayloadReg,
+            )
+        ) {
+            return@flatMap emptyList()
+        }
+        paramTypes.indices.mapNotNull { paramIndex ->
+            if (paramTypes[paramIndex] != metadataPostType) return@mapNotNull null
+            val paramReg = paramRegisters[paramIndex]
+            if (!method.provesParameterValue(metadataCallIndex, metadataPostReg, paramReg)) {
+                return@mapNotNull null
+            }
+            paramIndex to metadataPostType
+        }
+    }.distinct()
+    val (postParamIndex, canonicalPostType) = requireExactlyOne(
+        "NewX extracted video-tab canonical post parameter in $method",
+        metadataParamTuples,
+    )
+
+    val wrapperCandidates = instanceFields.mapNotNull { field ->
+        if (!field.type.startsWith("L")) return@mapNotNull null
+        val wrapperClass = classFor(field.type) ?: return@mapNotNull null
+        val wrapperToStrings = requireAtMostOne(
+            "ProgressEvent formatter in ${field.type}",
+            wrapperClass.methods.filter { candidate ->
+                candidate.name == "toString" && candidate.parameterTypes.isEmpty() &&
+                    candidate.returnType == STRING_DESCRIPTOR &&
+                    candidate.implementation?.instructions?.any { instruction ->
+                        instruction.getReference<StringReference>()?.string == "ProgressEvent(event="
+                    } == true &&
+                    candidate.implementation?.instructions?.any { instruction ->
+                        instruction.getReference<StringReference>()?.string == ", post="
+                    } == true
+            },
+        ) ?: return@mapNotNull null
+        val wrapperPostField = wrapperToStrings.fieldForToStringLabel(", post=")
+        if (wrapperPostField.type != postDescriptor) return@mapNotNull null
+        val accessors = wrapperClass.methods.filter { candidate ->
+            isCanonicalPostAccessor(candidate, wrapperPostField, postResultField, canonicalPostType)
+        }
+        Triple(field, wrapperPostField, accessors)
+    }
+
+    val resolvedTuples = buildList {
+        for (caller in handlerMethods) {
+            if (caller.toString() == method.toString()) continue
+            val callerCode = caller.implementation?.instructions?.toList() ?: continue
+            val helperCalls = callerCode.indices.filter { index ->
+                val insn = callerCode[index]
+                insn.opcode in setOf(
+                    Opcode.INVOKE_VIRTUAL,
+                    Opcode.INVOKE_VIRTUAL_RANGE,
+                    Opcode.INVOKE_DIRECT,
+                    Opcode.INVOKE_DIRECT_RANGE,
+                ) && insn.getReference<MethodReference>()?.toString() == method.toString()
+            }
+            for (helperCallIndex in helperCalls) {
+                val callArgs = callerCode[helperCallIndex].registersUsed
+                val receiverArg = callArgs.firstOrNull() ?: continue
+                val postArg = callArgs.getOrNull(1 + postParamIndex) ?: continue
+                if (!caller.provesParameterValue(helperCallIndex, receiverArg, caller.p0Register)) continue
+                for ((containerField, wrapperPostField, accessors) in wrapperCandidates) {
+                    val hasProvenFlow = callerCode.indices.any { readIndex ->
+                        if (readIndex >= helperCallIndex || callerCode[readIndex].opcode != Opcode.IGET_OBJECT) {
+                            return@any false
+                        }
+                        val readInsn = callerCode[readIndex] as? TwoRegisterInstruction ?: return@any false
+                        if (readInsn.getReference<FieldReference>()?.toString() != containerField.toString()) {
+                            return@any false
+                        }
+                        if (!caller.provesParameterValue(readIndex, readInsn.registerB, caller.p0Register)) {
+                            return@any false
+                        }
+                        val wrapperReg = readInsn.registerA
+                        // Look for an accessor call on the read wrapper whose result reaches the helper's post arg.
+                        ((readIndex + 1) until helperCallIndex).any { accIndex ->
+                            val accInsn = callerCode[accIndex]
+                            val accRef = accInsn.getReference<MethodReference>() ?: return@any false
+                            if (accessors.none { it.toString() == accRef.toString() }) return@any false
+                            val accReceiver = accInsn.registersUsed.firstOrNull() ?: return@any false
+                            val accResultIndex = accIndex + 1
+                            if (callerCode.getOrNull(accResultIndex)?.opcode != Opcode.MOVE_RESULT_OBJECT) {
+                                return@any false
+                            }
+                            val accResultReg = (callerCode[accResultIndex] as OneRegisterInstruction).registerA
+                            caller.provesValueFromInstructionOnSourcePaths(
+                                readIndex,
+                                wrapperReg,
+                                accIndex,
+                                accReceiver,
+                            ) && caller.provesValueFromInstructionOnSourcePaths(
+                                accResultIndex,
+                                accResultReg,
+                                helperCallIndex,
+                                postArg,
+                            )
+                        }
+                    }
+                    if (hasProvenFlow) {
+                        add(ResolvedVideoTabPostTuple(containerField, wrapperPostField))
+                    }
+                }
+            }
+        }
+    }.distinctBy { "${it.containerField}->${it.postField}" }
+
     return requireExactlyOne(
-        "NewX video-tab post source on watermarked download path in $method",
-        candidatePaths,
+        "NewX extracted video-tab post source for $method",
+        resolvedTuples,
     )
 }
 
@@ -616,8 +775,6 @@ private fun isCanonicalPostAccessor(
         method.parameterTypes.isNotEmpty() || method.returnType != canonicalPostType
     ) return false
     val instructions = method.implementation?.instructions?.toList() ?: return false
-    val allowedOpcodes = OBJECT_MOVE_OPCODES + setOf(Opcode.IGET_OBJECT, Opcode.CHECK_CAST, Opcode.RETURN_OBJECT)
-    if (instructions.any { it.opcode !in allowedOpcodes }) return false
     val fieldReads = instructions.mapIndexedNotNull { index, instruction ->
         if (instruction.opcode != Opcode.IGET_OBJECT) return@mapIndexedNotNull null
         val field = instruction.getReference<FieldReference>() ?: return@mapIndexedNotNull null
@@ -644,29 +801,92 @@ private fun isCanonicalPostAccessor(
     val returns = instructions.mapIndexedNotNull { index, instruction ->
         index.takeIf { instruction.opcode == Opcode.RETURN_OBJECT }
     }
-    if (returns.size != 1) return false
-    val returnIndex = returns.single()
-    val returnRegister = (instructions[returnIndex] as? OneRegisterInstruction)?.registerA ?: return false
     val casts = instructions.mapIndexedNotNull { index, instruction ->
         index.takeIf { instruction.opcode == Opcode.CHECK_CAST }
     }
-    if (casts.size > 1 || casts.any { index ->
-            instructions[index].getReference<TypeReference>()?.type != canonicalPostType
-        }
-    ) return false
-    if (casts.isNotEmpty()) {
-        val castIndex = casts.single()
-        if (castIndex <= postReadIndex || castIndex >= returnIndex) return false
-        val castRegister = (instructions[castIndex] as? OneRegisterInstruction)?.registerA ?: return false
-        if (!instructions.valueReachesRegister(postReadIndex, postRead.registerA, castIndex, castRegister) ||
-            !instructions.valueReachesRegister(castIndex, castRegister, returnIndex, returnRegister)
-        ) return false
-    } else if (postResultField.type != canonicalPostType ||
-        !instructions.valueReachesRegister(postReadIndex, postRead.registerA, returnIndex, returnRegister)
-    ) {
+    if (casts.any { index -> instructions[index].getReference<TypeReference>()?.type != canonicalPostType }) {
         return false
     }
-    return true
+    return when (returns.size) {
+        1 -> {
+            val allowedOpcodes =
+                OBJECT_MOVE_OPCODES + setOf(Opcode.IGET_OBJECT, Opcode.CHECK_CAST, Opcode.RETURN_OBJECT)
+            if (instructions.any { it.opcode !in allowedOpcodes }) return false
+            val returnIndex = returns.single()
+            val returnRegister = (instructions[returnIndex] as? OneRegisterInstruction)?.registerA ?: return false
+            if (casts.size > 1) return false
+            if (casts.isNotEmpty()) {
+                val castIndex = casts.single()
+                castIndex > postReadIndex && castIndex < returnIndex &&
+                    (instructions[castIndex] as? OneRegisterInstruction)?.registerA?.let { castRegister ->
+                        instructions.valueReachesRegister(postReadIndex, postRead.registerA, castIndex, castRegister) &&
+                            instructions.valueReachesRegister(castIndex, castRegister, returnIndex, returnRegister)
+                    } == true
+            } else {
+                postResultField.type == canonicalPostType &&
+                    instructions.valueReachesRegister(postReadIndex, postRead.registerA, returnIndex, returnRegister)
+            }
+        }
+        2 -> {
+            val allowedOpcodes =
+                OBJECT_MOVE_OPCODES + setOf(
+                    Opcode.IGET_OBJECT,
+                    Opcode.INSTANCE_OF,
+                    Opcode.IF_EQZ,
+                    Opcode.CHECK_CAST,
+                    Opcode.CONST_4,
+                    Opcode.RETURN_OBJECT,
+                )
+            if (instructions.any { it.opcode !in allowedOpcodes }) return false
+            val instanceOfIndices = instructions.mapIndexedNotNull { index, instruction ->
+                index.takeIf { instruction.opcode == Opcode.INSTANCE_OF }
+            }
+            if (instanceOfIndices.size != 1 || casts.size != 1) return false
+            val instanceOfIndex = instanceOfIndices.single()
+            val ifEqzIndex = instanceOfIndex + 1
+            val castIndex = casts.single()
+            val firstReturnIndex = returns[0]
+            val secondReturnIndex = returns[1]
+            if (instanceOfIndex <= postReadIndex || ifEqzIndex >= castIndex || castIndex >= firstReturnIndex) {
+                return false
+            }
+            val instanceOfInsn = instructions[instanceOfIndex] as? TwoRegisterInstruction ?: return false
+            if (instructions[instanceOfIndex].getReference<TypeReference>()?.type != canonicalPostType) {
+                return false
+            }
+            if (!instructions.valueReachesRegister(postReadIndex, postRead.registerA, instanceOfIndex, instanceOfInsn.registerB)) {
+                return false
+            }
+            val ifEqzInsn = instructions[ifEqzIndex]
+            if (ifEqzInsn.opcode != Opcode.IF_EQZ ||
+                (ifEqzInsn as? OneRegisterInstruction)?.registerA != instanceOfInsn.registerA
+            ) {
+                return false
+            }
+            val nullConsts = instructions.mapIndexedNotNull { index, instruction ->
+                index.takeIf { instruction.opcode == Opcode.CONST_4 }
+            }
+            if (nullConsts.size != 1) return false
+            val nullConstIndex = nullConsts.single()
+            if (nullConstIndex <= firstReturnIndex || secondReturnIndex != nullConstIndex + 1) return false
+            val offsets = instructions.runningFold(0) { acc, instruction -> acc + instruction.codeUnits }
+            val ifEqzOffset = (ifEqzInsn as? OffsetInstruction)?.codeOffset ?: return false
+            if (offsets[ifEqzIndex] + ifEqzOffset != offsets[nullConstIndex]) return false
+            val nullConst = instructions[nullConstIndex]
+            val nullRegister = (nullConst as? OneRegisterInstruction)?.registerA ?: return false
+            if ((nullConst as? NarrowLiteralInstruction)?.narrowLiteral != 0 ||
+                (instructions[secondReturnIndex] as? OneRegisterInstruction)?.registerA != nullRegister
+            ) {
+                return false
+            }
+            val castRegister = (instructions[castIndex] as? OneRegisterInstruction)?.registerA ?: return false
+            val firstReturnRegister =
+                (instructions[firstReturnIndex] as? OneRegisterInstruction)?.registerA ?: return false
+            instructions.valueReachesRegister(postReadIndex, postRead.registerA, castIndex, castRegister) &&
+                instructions.valueReachesRegister(castIndex, castRegister, firstReturnIndex, firstReturnRegister)
+        }
+        else -> false
+    }
 }
 
 /**
@@ -705,24 +925,54 @@ private fun resolveVideoTabPostPaths(
     metadataCallIndex: Int,
     watermarkedDispatchIndex: Int,
 ): List<ResolvedVideoTabPostTuple> {
-    val mergeIndex = metadataCallIndex
-    val nullIndex = mergeIndex - 1
-    val gotoIndex = nullIndex - 1
-    if (gotoIndex <= containerReadIndex + 1 || watermarkedDispatchIndex <= mergeIndex + 1) return emptyList()
     val containerRead = instructions[containerReadIndex] as? TwoRegisterInstruction ?: return emptyList()
     val containerRegister = containerRead.registerA
+    val metadataPostRegister = instructions[metadataCallIndex].registersUsed.getOrNull(1) ?: return emptyList()
+
+    // The merge is the goto's target, not necessarily the metadata call itself: 12.41 loads the
+    // downloader field between the merge and the call. Walk back from the call over harmless
+    // straight-line instructions to the nearest merge whose preceding pair is `goto` + null arm.
+    var mergeIndex = -1
+    for (candidate in metadataCallIndex downTo containerReadIndex + 3) {
+        if (instructions[candidate - 2].opcode in GOTO_OPCODES && branchTargets[candidate - 2] == candidate) {
+            mergeIndex = candidate
+            break
+        }
+        val before = instructions[candidate - 1]
+        if (before.opcode !in STRAIGHT_LINE_OPCODES) break
+    }
+    if (mergeIndex < 0) return emptyList()
+    val nullIndex = mergeIndex - 1
+    val gotoIndex = nullIndex - 1
+    if (gotoIndex <= containerReadIndex + 1 || watermarkedDispatchIndex <= metadataCallIndex + 1) return emptyList()
+
+    // Null arm: either a literal 0 written to the merged register, or a move from a register that
+    // is proven to hold a literal 0 on every path reaching the arm (R8 shares one null register).
+    val nullInstruction = instructions[nullIndex] as? OneRegisterInstruction ?: return emptyList()
+    val postRegister = nullInstruction.registerA
+    val nullIsLiteralZero = nullInstruction.opcode in INTEGER_LITERAL_OPCODES &&
+        (nullInstruction as? NarrowLiteralInstruction)?.narrowLiteral == 0
+    val nullIsSharedZero = nullInstruction.opcode in OBJECT_MOVE_OPCODES &&
+        (nullInstruction as? TwoRegisterInstruction)?.registerB?.let { source ->
+            (0 until nullIndex).any { origin ->
+                val write = instructions[origin] as? OneRegisterInstruction
+                write != null && write.opcode in INTEGER_LITERAL_OPCODES && write.registerA == source &&
+                    (write as? NarrowLiteralInstruction)?.narrowLiteral == 0 &&
+                    method.provesValueFromInstruction(origin, source, nullIndex, source)
+            }
+        } == true
+    if (!nullIsLiteralZero && !nullIsSharedZero) return emptyList()
     if (instructions[gotoIndex].opcode !in GOTO_OPCODES || branchTargets[gotoIndex] != mergeIndex) {
         return emptyList()
     }
+    // Merge to metadata call: straight-line, merged register intact, and it is the call's post.
+    val mergeToCallStraight = (mergeIndex until metadataCallIndex).all { index ->
+        instructions[index].opcode in STRAIGHT_LINE_OPCODES &&
+            postRegister !in instructions[index].writtenRegisters()
+    }
+    if (!mergeToCallStraight || metadataPostRegister != postRegister) return emptyList()
 
-    val metadataPostRegister = instructions[mergeIndex].registersUsed.getOrNull(1) ?: return emptyList()
-    val nullInstruction = instructions[nullIndex] as? OneRegisterInstruction ?: return emptyList()
-    if (nullInstruction.opcode !in INTEGER_LITERAL_OPCODES ||
-        nullInstruction.registerA != metadataPostRegister ||
-        (nullInstruction as? NarrowLiteralInstruction)?.narrowLiteral != 0
-    ) return emptyList()
-
-    val metadataResult = instructions[mergeIndex + 1] as? OneRegisterInstruction ?: return emptyList()
+    val metadataResult = instructions[metadataCallIndex + 1] as? OneRegisterInstruction ?: return emptyList()
     if (metadataResult.opcode != Opcode.MOVE_RESULT_OBJECT) return emptyList()
     val payloadRegister = instructions[watermarkedDispatchIndex].registersUsed.getOrNull(3) ?: return emptyList()
 
@@ -747,7 +997,7 @@ private fun resolveVideoTabPostPaths(
                     containerRegister = containerRegister,
                     guardIndex = guardIndex,
                     gotoIndex = gotoIndex,
-                    metadataPostRegister = metadataPostRegister,
+                    metadataPostRegister = postRegister,
                     accessors = canonicalAccessors,
                     wrapperPostField = wrapperPostField,
                     postResultField = postResultField,
@@ -766,7 +1016,7 @@ private fun resolveVideoTabPostPaths(
             // Full CFG provenance runs only for a candidate that already passed the cheap checks.
             if (!method.provesParameterValue(containerReadIndex, containerRead.registerB, method.p0Register)) continue
             if (!method.provesValueFromInstruction(
-                    mergeIndex + 1,
+                    metadataCallIndex + 1,
                     metadataResult.registerA,
                     watermarkedDispatchIndex,
                     payloadRegister,

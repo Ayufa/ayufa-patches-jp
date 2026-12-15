@@ -115,11 +115,14 @@ public final class InlineDownloadButtonTest {
     }
 
     @Test
-    public void canonicalMediaWinsWhenItHasDownloadableImage() {
+    public void repostedMediaWinsOverTruncatedWrapperMedia() {
+        // 12.43 timeline repost: the wrapper carried one image while the reposted post had four.
         List<?> canonicalMedia = Collections.singletonList(new ValidImageMedia());
-        List<?> repostedMedia = Collections.singletonList(new DownloadableMedia());
+        List<?> repostedMedia = java.util.Arrays.asList(
+                new ValidImageMedia(), new ValidImageMedia(), new ValidImageMedia(), new ValidImageMedia());
 
-        assertSame(canonicalMedia, InlineDownloadButton.selectMedia(canonicalMedia, repostedMedia));
+        assertSame(repostedMedia, InlineDownloadButton.selectMedia(canonicalMedia, repostedMedia));
+        assertSame(canonicalMedia, InlineDownloadButton.selectMedia(canonicalMedia, Collections.emptyList()));
     }
 
     @Test
@@ -416,7 +419,7 @@ public final class InlineDownloadButtonTest {
         float capturedSize = InlineDownloadButton.markIconSize(downloadAction, 18f);
 
         assertEquals(-18f, capturedSize, 0.0f);
-        assertEquals(18f, InlineDownloadButton.displayIconSize(capturedSize), 0.0f);
+        assertEquals(18f, Math.abs(capturedSize), 0.0f);
         assertSame(downloadIcon, InlineDownloadButton.selectIcon(
                 nativeIcon,
                 capturedSize,
@@ -443,24 +446,6 @@ public final class InlineDownloadButtonTest {
     }
 
     @Test
-    public void downloadActionRegistrationDoesNotEvictVisibleEntry() {
-        Object oldestAction = new Object();
-        InlineDownloadButton.registerDownloadAction(oldestAction);
-        List<Object> retainedActions = new ArrayList<>();
-        for (int index = 0; index < 2000; index++) {
-            Object action = new Object();
-            retainedActions.add(action);
-            InlineDownloadButton.registerDownloadAction(action);
-        }
-
-        assertEquals(-18f, InlineDownloadButton.markIconSize(oldestAction, 18f), 0.0f);
-        assertEquals(-18f, InlineDownloadButton.markIconSize(
-                retainedActions.get(retainedActions.size() - 1),
-                18f
-        ), 0.0f);
-    }
-
-    @Test
     public void nativeAndDownloadSlotsHaveDistinctCapturedValues() {
         Object downloadAction = new Object();
         InlineDownloadButton.registerDownloadAction(downloadAction);
@@ -472,23 +457,14 @@ public final class InlineDownloadButtonTest {
 
         assertEquals(18f, nativeSize, 0.0f);
         assertEquals(-18f, downloadSize, 0.0f);
-        assertEquals(
-                InlineDownloadButton.displayIconSize(nativeSize),
-                InlineDownloadButton.displayIconSize(downloadSize),
-                0.0f
-        );
+        assertEquals(Math.abs(nativeSize), Math.abs(downloadSize), 0.0f);
+        assertEquals(18f, Math.abs(nativeSize), 0.0f);
         assertSame(nativeIcon, InlineDownloadButton.selectIcon(nativeIcon, nativeSize, downloadIcon));
         assertSame(downloadIcon, InlineDownloadButton.selectIcon(
                 nativeIcon,
                 downloadSize,
                 downloadIcon
         ));
-
-        assertEquals(18f, InlineDownloadButton.displayIconSize(nativeSize), 0.0f);
-        assertSame(nativeIcon, InlineDownloadButton.selectIcon(nativeIcon, downloadIcon));
-
-        assertEquals(18f, InlineDownloadButton.displayIconSize(downloadSize), 0.0f);
-        assertSame(downloadIcon, InlineDownloadButton.selectIcon(nativeIcon, downloadIcon));
     }
 
     @Test
@@ -497,11 +473,12 @@ public final class InlineDownloadButtonTest {
         Object downloadAction = new Object();
         InlineDownloadButton.registerDownloadAction(downloadAction);
         Object nativeIcon = new Object();
+        float markedSize = InlineDownloadButton.markIconSize(downloadAction, 18f);
 
-        assertEquals(18f, InlineDownloadButton.markIconSize(downloadAction, 18f), 0.0f);
+        assertEquals(18f, markedSize, 0.0f);
         assertSame(nativeIcon, InlineDownloadButton.selectIcon(
                 nativeIcon,
-                -18f,
+                markedSize,
                 new Object()
         ));
     }

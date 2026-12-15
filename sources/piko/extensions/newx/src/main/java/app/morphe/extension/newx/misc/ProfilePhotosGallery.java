@@ -8,6 +8,7 @@ import android.graphics.Color;
 import android.net.Uri;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewOutlineProvider;
 import android.view.ViewGroup;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -23,6 +24,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
+import app.morphe.extension.crimera.sheet.MediaThumbnailLoader;
 import app.morphe.extension.newx.settings.NewXLogger;
 import app.morphe.extension.crimera.settings.SettingsRegistry;
 import app.morphe.extension.newx.ui.LoadingIndicatorView;
@@ -226,6 +228,12 @@ public final class ProfilePhotosGallery {
             setFillViewport(true);
             setBackgroundColor(Color.TRANSPARENT);
             setClipToPadding(true);
+            // clipToPadding only clips while some padding is non-zero (FLAG_PADDING_NOT_NULL), and
+            // Compose's AndroidViewHolder disables clipChildren. Since 12.41 the host passes a zero
+            // top inset, so rows scrolled past the top drew above this view, over the pinned media
+            // filter row. Clip to the view bounds explicitly; the outline follows size changes.
+            setOutlineProvider(ViewOutlineProvider.BOUNDS);
+            setClipToOutline(true);
             setVerticalScrollBarEnabled(false);
             setHorizontalScrollBarEnabled(false);
             setOnScrollChangeListener((View.OnScrollChangeListener) (view, scrollX, scrollY, oldScrollX, oldScrollY) -> {
@@ -955,16 +963,76 @@ public final class ProfilePhotosGallery {
         Set<String> seen = new LinkedHashSet<>();
         for (Object item : items) {
             if (item == null) continue;
-            List<String> urls = orderedMediaUrls(item.toString());
-            int photoIndex = 0;
-            for (String url : urls) {
-                photoIndex++;
-                if (!seen.add(url)) continue;
-                cells.add(new GalleryCell(url, item, photoIndex));
-                if (cells.size() >= 2000) return cells;
+            // A reply shown with its parent arrives as one module: each inner post is its own
+            // tap target, because the native viewer only opens a post item.
+            List<?> moduleItems = bridgeOrNull(() -> timelineModuleItems(item));
+            if (moduleItems != null) {
+                for (Object moduleItem : moduleItems) {
+                    Object post = bridgeOrNull(() -> timelineModuleItemContent(moduleItem));
+                    if (post != null && addPostCells(post, cells, seen)) return cells;
+                }
+                continue;
             }
+            if (addPostCells(item, cells, seen)) return cells;
         }
         return cells;
+    }
+
+    /** Adds one cell per media entry of [post]; returns true once the cell cap is reached. */
+    private static boolean addPostCells(Object post, List<GalleryCell> cells, Set<String> seen) {
+        // The post's own media list is the viewer's index space. Its text also carries a
+        // quoted post's media, which would shift every index after it.
+        List<?> media = bridgeOrNull(() -> postMediaList(post));
+        if (media != null) {
+            for (int index = 0; index < media.size(); index++) {
+                Object entry = media.get(index);
+                if (entry == null) continue;
+                List<String> urls = orderedMediaUrls(entry.toString());
+                if (urls.isEmpty()) continue;
+                String url = urls.get(0);
+                if (!seen.add(url)) continue;
+                cells.add(new GalleryCell(url, post, index + 1));
+                if (cells.size() >= 2000) return true;
+            }
+            return false;
+        }
+
+        List<String> urls = orderedMediaUrls(post.toString());
+        int photoIndex = 0;
+        for (String url : urls) {
+            photoIndex++;
+            if (!seen.add(url)) continue;
+            cells.add(new GalleryCell(url, post, photoIndex));
+            if (cells.size() >= 2000) return true;
+        }
+        return false;
+    }
+
+    private interface BridgeCall<T> {
+        T call();
+    }
+
+    private static <T> T bridgeOrNull(BridgeCall<T> call) {
+        try {
+            return call.call();
+        } catch (RuntimeException exception) {
+            return null;
+        }
+    }
+
+    /** Patch-time bridge: the module's inner items, or null when [item] is not a module. */
+    private static List<?> timelineModuleItems(Object item) {
+        throw new IllegalStateException("NewX module items bridge was not patched");
+    }
+
+    /** Patch-time bridge: the timeline item a module entry wraps, or null. */
+    private static Object timelineModuleItemContent(Object moduleItem) {
+        throw new IllegalStateException("NewX module item bridge was not patched");
+    }
+
+    /** Patch-time bridge: the post's own media list, or null when [post] carries no media. */
+    private static List<?> postMediaList(Object post) {
+        throw new IllegalStateException("NewX post media bridge was not patched");
     }
 
     private static List<String> orderedMediaUrls(String value) {

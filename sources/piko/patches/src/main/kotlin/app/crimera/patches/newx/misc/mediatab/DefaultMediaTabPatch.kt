@@ -22,7 +22,7 @@ import app.crimera.patches.common.scopedMatchAllOrNull
 import app.morphe.patcher.Fingerprint
 import app.morphe.patcher.extensions.InstructionExtensions.instructions
 import app.morphe.patcher.patch.PatchException
-import app.morphe.patcher.patch.bytecodePatch
+import app.morphe.patcher.patch.patch
 import app.morphe.patcher.util.addInstructionsAtControlFlowLabel
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.ClassDef
@@ -141,12 +141,13 @@ private object NewXCombinedProfileTimelineInitialSubTabFingerprint : Fingerprint
 
 @Suppress("unused")
 val newXDefaultMediaTabPatch =
-    bytecodePatch(
+    patch(
         name = "NewX: Set default media tab",
-        description = "NewXのプロフィールのメディアタブで、既定のサブタブ（写真または動画）を選べるようにします。",
+        description = "Lets you choose the default sub-tab (Photos or Videos) for the NewX profile media tab.",
     ) {
         unsupportedOnMount()
         compatibleWith(COMPATIBILITY_NEW_X)
+        category("NewX patches")
         dependsOn(featureFlagPatch)
 
         newXSingleChoice(
@@ -202,8 +203,8 @@ val newXDefaultMediaTabPatch =
             // executes that sequence exactly once. The pending injection goes in first (higher
             // index) so the seed index below stays valid.
             val pendingStoreCandidates =
-                methodInstructions.withIndex().filter { (_, instruction) ->
-                    isPendingSubTabStore(instruction, tabTypeDescriptor)
+                methodInstructions.withIndex().filter { (index, instruction) ->
+                    index > seedInvokeIndex && isPendingSubTabStore(instruction, tabTypeDescriptor)
                 }
             val pendingStore =
                 requireExactlyOne(

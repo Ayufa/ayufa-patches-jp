@@ -2,6 +2,8 @@ package app.morphe.extension.newx.misc;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import app.morphe.extension.crimera.sheet.MediaPickerDialog;
+import app.morphe.extension.crimera.sheet.MediaPickerItem;
 import app.morphe.extension.newx.ui.Theme;
 import app.morphe.extension.newx.utils.NewXUtils;
 import android.app.AlertDialog;
@@ -18,13 +20,10 @@ import app.morphe.extension.crimera.settings.SettingsUi;
 import app.morphe.extension.crimera.ui.ButtonView;
 import app.morphe.extension.crimera.ui.DialogView;
 
-import java.lang.ref.ReferenceQueue;
-import java.lang.ref.WeakReference;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -66,10 +65,9 @@ public final class InlineDownloadButton {
             "Download folder is no longer available \u2014 tap download again to choose a new one";
     // Click-time parsing and enqueue run here so the tap handler returns immediately.
     private static final ExecutorService CLICK_EXECUTOR = Executors.newSingleThreadExecutor();
-    // Timeline/profile scrolling creates a new action object per composition. Keep weak identity
-    // keys without a FIFO cap: a cap can evict an action that is still visible and make its icon
-    // fall back to Twitter's share glyph. Cleared weak keys are drained during set operations.
-    private static final IdentityWeakSet DOWNLOAD_ACTIONS = new IdentityWeakSet();
+    // The action entry contains only stable, non-post-specific values. Reuse it across cards so
+    // scrolling does not allocate an action model for every composition.
+    private static volatile Object cachedDownloadAction;
     private static volatile boolean patchApplied;
     private static boolean initialized;
 
@@ -93,34 +91,11 @@ public final class InlineDownloadButton {
         if (!patchApplied || !isEnabled() || actions == null) return actions;
 
         try {
-            boolean hasDownloadAction = containsDownloadAction(actions);
-            if (hasDownloadAction) {
-                if (NewXLogger.isLoggingEnabled()) {
-                    NewXLogger.printInfo(() -> "skip duplicate actions=" + actions.size());
-                }
-                return actions;
-            }
+            // This is a fresh list from the post's native actions; the appended action is only
+            // passed to the state converter and is never written back to the post model.
+            if (hideWhenNoMedia() && !hasMedia(postFor(presenter))) return actions;
 
-            boolean inspectMedia = shouldInspectMedia(hideWhenNoMedia(), hasDownloadAction);
-            boolean hasMedia = true;
-            if (inspectMedia) {
-                Object post = postFor(presenter);
-                hasMedia = hasMedia(post);
-            }
-            if (inspectMedia && !hasMedia) {
-                if (NewXLogger.isLoggingEnabled()) {
-                    NewXLogger.printInfo(() -> "skip no-media actions=" + actions.size());
-                }
-                return actions;
-            }
-
-            Object downloadAction = createDownloadAction();
-            registerDownloadAction(downloadAction);
-            if (NewXLogger.isLoggingEnabled()) {
-                final boolean mediaAvailable = hasMedia;
-                NewXLogger.printInfo(() -> "add actions=" + actions.size() + " hasMedia=" + mediaAvailable
-                        + " download=" + System.identityHashCode(downloadAction));
-            }
+            Object downloadAction = getOrCreateDownloadAction();
 
             List<Object> result = new ArrayList<>(actions.size() + 1);
             result.addAll(actions);
@@ -132,161 +107,29 @@ public final class InlineDownloadButton {
         }
     }
 
-    private static final ThreadLocal<Boolean> CURRENT_ICON_IS_DOWNLOAD =
-            new ThreadLocal<>();
-
     /**
      * Encodes the download classification in the value captured by Twitter's icon lambda. The
-     * patched share branch restores the positive size before layout, then uses the retained sign
-     * to select the download icon. This makes native/download slot flips visible to Compose without
-     * relying on thread-local render ordering or remembered lambda identity.
+     * patched share branch uses its absolute value for layout and the retained sign for icon
+     * selection, so each rendered slot follows its captured action state.
      */
     public static float markIconSize(Object action, float iconSize) {
+        if (!isDownloadAction(action)) return iconSize;
         if (!isEnabled()) return iconSize;
 
-        boolean downloadAction = isDownloadAction(action);
-        if (NewXLogger.isLoggingEnabled()) {
-            NewXLogger.printInfo(() -> "mark action=" + System.identityHashCode(action)
-                    + " download=" + downloadAction);
-        }
-        return downloadAction ? -Math.abs(iconSize) : iconSize;
+        return -Math.abs(iconSize);
     }
 
-    /** Returns the actual layout size for the sign-tagged icon-lambda value. */
-    public static float displayIconSize(float markedIconSize) {
-        CURRENT_ICON_IS_DOWNLOAD.set(Float.floatToRawIntBits(markedIconSize) < 0);
-        return Math.abs(markedIconSize);
-    }
-
-    /** Selects from the classification captured directly by the icon lambda. */
-    public static Object selectIcon(
-            Object nativeIcon,
-            Object downloadIcon
-    ) {
-        if (!isEnabled()) return nativeIcon;
-
-        Boolean isDownload = CURRENT_ICON_IS_DOWNLOAD.get();
-        CURRENT_ICON_IS_DOWNLOAD.remove();
-        boolean useDownloadIcon = Boolean.TRUE.equals(isDownload);
-        if (NewXLogger.isLoggingEnabled()) {
-            NewXLogger.printInfo(() -> "select download=" + useDownloadIcon);
-        }
-        return useDownloadIcon ? downloadIcon : nativeIcon;
-    }
-
-    /** Selects from the classification captured directly by the icon lambda. */
+    /**
+     * Selects from the classification captured directly by the icon lambda. The preceding size
+     * marker already sampled the enabled setting, so this hot selector only reads that marker.
+     */
     public static Object selectIcon(
             Object nativeIcon,
             float markedIconSize,
             Object downloadIcon
     ) {
-        if (!isEnabled()) return nativeIcon;
-
-        CURRENT_ICON_IS_DOWNLOAD.remove();
         boolean useDownloadIcon = Float.floatToRawIntBits(markedIconSize) < 0;
-        if (NewXLogger.isLoggingEnabled()) {
-            NewXLogger.printInfo(() -> "select size=" + markedIconSize
-                    + " download=" + useDownloadIcon);
-        }
         return useDownloadIcon ? downloadIcon : nativeIcon;
-    }
-
-    /**
-     * A weak set with identity, rather than equals(), membership semantics. The thread-local probe
-     * avoids allocating a temporary weak reference for each membership lookup without retaining
-     * the looked-up object after the operation.
-     */
-    private static final class IdentityWeakSet {
-        private static final Boolean PRESENT = Boolean.TRUE;
-
-        private final ConcurrentHashMap<IdentityWeakReference, Boolean> entries =
-                new ConcurrentHashMap<>();
-        private final ReferenceQueue<Object> clearedReferences = new ReferenceQueue<>();
-        private final ThreadLocal<LookupKey> lookupKeys = new ThreadLocal<LookupKey>() {
-            @Override
-            protected LookupKey initialValue() {
-                return new LookupKey();
-            }
-        };
-        void add(Object referent) {
-            if (referent == null) return;
-
-            drainClearedReferences();
-            IdentityWeakReference entry = new IdentityWeakReference(referent, clearedReferences);
-            entries.putIfAbsent(entry, PRESENT);
-        }
-
-        boolean contains(Object referent) {
-            if (referent == null) return false;
-            if (entries.isEmpty()) return false;
-
-            drainClearedReferences();
-            LookupKey lookupKey = lookupKeys.get();
-            lookupKey.set(referent);
-            try {
-                return entries.containsKey(lookupKey);
-            } finally {
-                lookupKey.clear();
-            }
-        }
-
-        private void drainClearedReferences() {
-            IdentityWeakReference reference;
-            while ((reference = (IdentityWeakReference) clearedReferences.poll()) != null) {
-                entries.remove(reference);
-            }
-        }
-
-        private static Object referentOf(Object key) {
-            if (key instanceof IdentityWeakReference reference) return reference.get();
-            if (key instanceof LookupKey lookupKey) return lookupKey.referent;
-            return null;
-        }
-
-        private static final class IdentityWeakReference extends WeakReference<Object> {
-            private final int identityHashCode;
-
-            IdentityWeakReference(Object referent, ReferenceQueue<Object> queue) {
-                super(referent, queue);
-                identityHashCode = System.identityHashCode(referent);
-            }
-
-            @Override
-            public int hashCode() {
-                return identityHashCode;
-            }
-
-            @Override
-            public boolean equals(Object other) {
-                Object referent = get();
-                return referent != null && referent == referentOf(other);
-            }
-        }
-
-        private static final class LookupKey {
-            private Object referent;
-            private int identityHashCode;
-
-            void set(Object referent) {
-                this.referent = referent;
-                identityHashCode = System.identityHashCode(referent);
-            }
-
-            void clear() {
-                referent = null;
-                identityHashCode = 0;
-            }
-
-            @Override
-            public int hashCode() {
-                return identityHashCode;
-            }
-
-            @Override
-            public boolean equals(Object other) {
-                return referent != null && referent == referentOf(other);
-            }
-        }
     }
 
     public static boolean handleEvent(Object presenter, Object event, boolean longPress) {
@@ -310,7 +153,7 @@ public final class InlineDownloadButton {
             // native share handler does not run for the download action.
             Context applicationContext = context.getApplicationContext();
             Context safeContext = applicationContext != null ? applicationContext : context;
-            CLICK_EXECUTOR.execute(() -> resolveAndPresent(safeContext, post, longPress));
+            CLICK_EXECUTOR.execute(() -> resolveAndPresent(safeContext, post, null, longPress, false));
             return true;
         } catch (RuntimeException exception) {
             NewXLogger.printException(() -> "Failed to process inline download action", exception);
@@ -319,13 +162,37 @@ public final class InlineDownloadButton {
         }
     }
 
-    private static void resolveAndPresent(Context context, Object post, boolean longPress) {
+    /**
+     * Triggers the native download flow (single-item auto-download or {@link MediaPickerDialog}
+     * bottom sheet when there are multiple media items) for a pre-extracted post and media list,
+     * silently doing nothing when the post has no downloadable media.
+     */
+    public static void downloadPostMedia(
+            Context context,
+            Object post,
+            List<?> media
+    ) {
+        if (context == null || post == null || media == null || media.isEmpty()) return;
+        Context applicationContext = context.getApplicationContext();
+        Context safeContext = applicationContext != null ? applicationContext : context;
+        List<Object> mediaCopy = new ArrayList<>(media);
+        CLICK_EXECUTOR.execute(() -> resolveAndPresent(safeContext, post, mediaCopy, false, true));
+    }
+
+    private static void resolveAndPresent(
+            Context context,
+            Object post,
+            List<?> preExtractedMedia,
+            boolean longPress,
+            boolean silentIfEmpty
+    ) {
         final List<DownloadItem> downloads;
         final DownloadFileName.PostContext postContext;
         final String username;
         try {
             String postText = post.toString();
-            downloads = downloadItems(mediaFor(post));
+            List<?> media = preExtractedMedia != null ? preExtractedMedia : mediaFor(post);
+            downloads = downloadItems(media);
             postContext = DownloadFileName.PostContext.fromText(postText);
             username = NewXUtils.sourceUsername(postText);
         } catch (RuntimeException exception) {
@@ -334,8 +201,10 @@ public final class InlineDownloadButton {
             return;
         }
         if (downloads.isEmpty()) {
-            NewXUtils.runOnUiThread(() ->
-                    NewXInAppNotification.showForUser("No downloadable media found", username));
+            if (!silentIfEmpty) {
+                NewXUtils.runOnUiThread(() ->
+                        NewXInAppNotification.showForUser("No downloadable media found", username));
+            }
             return;
         }
 
@@ -427,16 +296,23 @@ public final class InlineDownloadButton {
         throw unpatchedBridge("createDownloadAction");
     }
 
-    private static boolean containsDownloadAction(List<?> actions) {
-        for (Object action : actions) {
-            if (isDownloadAction(action)) return true;
+    private static Object getOrCreateDownloadAction() {
+        Object action = cachedDownloadAction;
+        if (action != null) return action;
+
+        synchronized (InlineDownloadButton.class) {
+            action = cachedDownloadAction;
+            if (action == null) {
+                action = createDownloadAction();
+                registerDownloadAction(action);
+            }
         }
-        return false;
+        return action;
     }
 
     static void registerDownloadAction(Object action) {
         if (action == null) throw unpatchedBridge("createDownloadAction returned null");
-        DOWNLOAD_ACTIONS.add(action);
+        cachedDownloadAction = action;
     }
 
     /**
@@ -445,7 +321,7 @@ public final class InlineDownloadButton {
      * so it must stay public and allocation-free.
      */
     public static boolean isDownloadAction(Object candidate) {
-        return DOWNLOAD_ACTIONS.contains(candidate);
+        return candidate != null && candidate == cachedDownloadAction;
     }
 
     private static Object findActionEntry(Object event) {
@@ -545,16 +421,11 @@ public final class InlineDownloadButton {
     private static List<?> mediaFor(Object post) {
         if (post == null) return java.util.Collections.emptyList();
 
-        List<?> canonicalMedia = mediaForCanonical(canonicalPost(post));
-        if (hasDownloadableMedia(canonicalMedia)) return canonicalMedia;
-
         Object repostedPost = getRepostedPost(post);
-        if (repostedPost == null) return java.util.Collections.emptyList();
-
-        List<?> repostedMedia = mediaForCanonical(getRepostedCanonicalPost(repostedPost));
-        return hasDownloadableMedia(repostedMedia)
-                ? repostedMedia
-                : java.util.Collections.emptyList();
+        List<?> repostedMedia = repostedPost == null
+                ? java.util.Collections.emptyList()
+                : mediaForCanonical(getRepostedCanonicalPost(repostedPost));
+        return selectMedia(mediaForCanonical(canonicalPost(post)), repostedMedia);
     }
 
     private static List<?> mediaForCanonical(Object canonicalPost) {
@@ -563,9 +434,14 @@ public final class InlineDownloadButton {
         return media instanceof List<?> list ? list : java.util.Collections.emptyList();
     }
 
+    /**
+     * The app renders a repost through its reposted post (the contextual post delegates to
+     * {@code rePostedPost ?: canonicalPost}), and the repost wrapper's own media can be a truncated
+     * subset, so the reposted media wins whenever it is downloadable.
+     */
     static List<?> selectMedia(List<?> canonicalMedia, List<?> repostedMedia) {
-        if (hasDownloadableMedia(canonicalMedia)) return canonicalMedia;
         if (hasDownloadableMedia(repostedMedia)) return repostedMedia;
+        if (hasDownloadableMedia(canonicalMedia)) return canonicalMedia;
         return java.util.Collections.emptyList();
     }
 
@@ -955,11 +831,14 @@ public final class InlineDownloadButton {
             String username,
             DownloadFileName.PostContext postContext
     ) {
+        Activity activity = NewXUtils.findActivity(context);
+        if (activity == null) activity = currentActivity();
         MediaPickerDialog.show(
-                context,
+                activity,
                 downloads,
                 username,
-                new MediaPickerDialog.OnMediaSelectedListener() {
+                NewXMediaPicker.options(),
+                new MediaPickerDialog.Listener<DownloadItem>() {
                     @Override
                     public void onDownloadItem(int index) {
                         if (index >= 0 && index < downloads.size()) {
@@ -1434,7 +1313,7 @@ public final class InlineDownloadButton {
         return NewXUtils.findUsableActivity(null);
     }
 
-    static final class DownloadItem {
+    static final class DownloadItem implements MediaPickerItem {
         final String url;
         final String extension;
         final String mimeType;
@@ -1510,6 +1389,46 @@ public final class InlineDownloadButton {
             this.resolutionOptions = resolutionOptions == null
                     ? java.util.Collections.emptyList()
                     : resolutionOptions;
+        }
+
+        @Override
+        public String url() {
+            return url;
+        }
+
+        @Override
+        public String extension() {
+            return extension;
+        }
+
+        @Override
+        public String mimeType() {
+            return mimeType;
+        }
+
+        @Override
+        public String label() {
+            return label;
+        }
+
+        @Override
+        public String thumbnailUrl() {
+            return thumbnailUrl;
+        }
+
+        @Override
+        public String thumbnailCacheUrl() {
+            return thumbnailCacheUrl;
+        }
+
+        @Override
+        public String resolution() {
+            return resolution;
+        }
+
+        @Override
+        public List<DownloadItem> resolutionOptions() {
+            return resolutionOptions;
         }
     }
 

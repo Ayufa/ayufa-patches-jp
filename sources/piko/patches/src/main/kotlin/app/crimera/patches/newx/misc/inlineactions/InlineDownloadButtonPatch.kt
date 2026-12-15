@@ -53,11 +53,14 @@ import app.morphe.patcher.extensions.InstructionExtensions.getInstruction
 import app.morphe.patcher.extensions.InstructionExtensions.instructions
 import app.morphe.patcher.fieldAccess
 import app.morphe.patcher.literal
+import app.morphe.patcher.InstructionLocation.MatchAfterImmediately
 import app.morphe.patcher.methodCall
+import app.morphe.patcher.newInstance
 import app.crimera.patches.downloader.downloaderManifestPatch
-import app.morphe.patcher.patch.BytecodePatchContext
 import app.morphe.patcher.patch.PatchException
-import app.morphe.patcher.patch.bytecodePatch
+import app.morphe.patcher.patch.classDefByOrNull
+import app.morphe.patcher.patch.mutableClassDefBy
+import app.morphe.patcher.patch.patch
 import app.morphe.patcher.util.proxy.mutableTypes.MutableClass
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
 import app.morphe.patcher.resource.ResourceType
@@ -96,6 +99,7 @@ private const val REPOSTED_CANONICAL_POST_HELPER = "getRepostedCanonicalPost"
 private const val CREATE_ACTION_HELPER = "createDownloadAction"
 private const val NEWX_DOWNLOADER = "Lapp/morphe/extension/newx/misc/NewXDownloader;"
 private const val DOWNLOADER_INSTALL = "$NEWX_DOWNLOADER->install(Landroid/content/Context;)V"
+private const val SKIP_MARK_ICON_SIZE_LABEL = "piko_skip_mark_icon_size"
 
 private fun MutableMethod.requireStatic(label: String) {
     if (AccessFlags.STATIC.isSet(accessFlags)) return
@@ -104,12 +108,15 @@ private fun MutableMethod.requireStatic(label: String) {
 
 @Suppress("unused")
 val newXInlineDownloadButtonPatch =
-    bytecodePatch(
+    patch(
         name = "NewX: Inline download button",
-        description = "NewXのポストの下にダウンロードボタンを追加し、選んだフォルダへメディアを保存します。ファイル名はテンプレートでカスタマイズできます。",
+        description =
+            "Adds a Download button below NewX posts and saves media to a folder you choose, " +
+                "with a customizable filename template.",
     ) {
         unsupportedOnMount()
         compatibleWith(COMPATIBILITY_NEW_X)
+        category("NewX patches")
         dependsOn(
             customizeNewXInlineActionsPatch,
             newXPostMediaModelResolutionPatch,
@@ -153,6 +160,31 @@ val newXInlineDownloadButtonPatch =
                         strings = settingStrings("piko_newx_media_picker_thumbnails"),
                         order = 300,
                         defaultValue = true,
+                    )
+                    singleChoice(
+                        id = "newx.content.media_picker_layout",
+                        strings = settingStrings("piko_newx_media_picker_layout"),
+                        order = 325,
+                        defaultValue = "staggered",
+                        options =
+                            listOf(
+                                choice("list", "piko_newx_media_picker_layout_list"),
+                                choice("grid", "piko_newx_media_picker_layout_grid"),
+                                choice("staggered", "piko_newx_media_picker_layout_staggered"),
+                            ),
+                    )
+                    singleChoice(
+                        id = "newx.content.media_picker_grid_columns",
+                        strings = settingStrings("piko_newx_media_picker_grid_columns"),
+                        order = 330,
+                        defaultValue = "auto",
+                        options =
+                            listOf(
+                                choice("auto", "piko_newx_media_picker_grid_columns_auto"),
+                                choice("2", "piko_newx_media_picker_grid_columns_2"),
+                                choice("3", "piko_newx_media_picker_grid_columns_3"),
+                                choice("4", "piko_newx_media_picker_grid_columns_4"),
+                            ),
                     )
                     toggle(
                         id = "newx.content.media_picker_merge_button",
@@ -319,25 +351,14 @@ val newXInlineDownloadButtonPatch =
                 staticRenderer.method.apply {
                     requireStatic("NewX inline-action entry renderer")
                     val (hookIndex, sizeRegister) = resolveInlineIconSizeHook(this)
-                    insertHook(
-                        hookIndex,
-                        excludedRegisters = listOf(p0Register, sizeRegister),
-                        relocateBranchTargets = false,
-                    ) {
-                        // A computed size can live above v15, with only one low scratch available.
-                        // The emitter stages non-consecutive arguments safely for invoke/range.
-                        val entryRegister = scratchRegister(RegisterLimit.BYTE)
-                        val workRegister = scratchRegister(RegisterLimit.BYTE)
-                        move(entryRegister, p0Register, OBJECT_DESCRIPTOR)
-                        move(workRegister, sizeRegister, "F")
-                        invokeStatic(
-                            methodReference("$EXTENSION->markIconSize(Ljava/lang/Object;F)F"),
-                            entryRegister,
-                            workRegister,
-                        )
-                        moveResult(workRegister, "F")
-                        move(sizeRegister, workRegister, "F")
-                    }
+                    insertMarkIconSizeHook(
+                        index = hookIndex,
+                        actionRegister = p0Register,
+                        sizeRegister = sizeRegister,
+                        actionTypeField = entryModels.inlineActionTypeField,
+                        twitterShareActionField = downloadModels.twitterShareActionField,
+                        excludedRegisters = listOf(p0Register),
+                    )
                 }
             } else {
                 val capturedCandidate = requireExactlyOne(
@@ -369,28 +390,14 @@ val newXInlineDownloadButtonPatch =
                             "${capturedRenderer.method} at $hookIndex",
                     )
                 }
-                capturedRenderer.method.insertHook(
-                    hookIndex,
-                    excludedRegisters =
-                        listOf(
-                            capturedRenderer.method.p0Register,
-                            capturedRenderer.entryRegister,
-                            iconSizeRegister,
-                        ),
-                    relocateBranchTargets = false,
-                ) {
-                    val entryRegister = scratchRegister(RegisterLimit.BYTE)
-                    val workRegister = scratchRegister(RegisterLimit.BYTE)
-                    move(entryRegister, capturedRenderer.entryRegister, OBJECT_DESCRIPTOR)
-                    move(workRegister, iconSizeRegister, "F")
-                    invokeStatic(
-                        methodReference("$EXTENSION->markIconSize(Ljava/lang/Object;F)F"),
-                        entryRegister,
-                        workRegister,
-                    )
-                    moveResult(workRegister, "F")
-                    move(iconSizeRegister, workRegister, "F")
-                }
+                capturedRenderer.method.insertMarkIconSizeHook(
+                    index = hookIndex,
+                    actionRegister = capturedRenderer.entryRegister,
+                    sizeRegister = iconSizeRegister,
+                    actionTypeField = entryModels.inlineActionTypeField,
+                    twitterShareActionField = downloadModels.twitterShareActionField,
+                    excludedRegisters = listOf(capturedRenderer.method.p0Register),
+                )
             }
 
             // The injected entry deliberately carries TwitterShare, which maps to exactly this
@@ -486,6 +493,24 @@ val newXInlineDownloadButtonPatch =
                 val iconRegister =
                     (iconAccess.instruction as? OneRegisterInstruction)?.registerA
                         ?: throw PatchException("NewX TwitterShare icon access has no register")
+                val overwrittenReceiver = instructions.take(iconAccess.index).mapIndexedNotNull { index, instruction ->
+                    if (!instruction.opcode.setsRegister()) return@mapIndexedNotNull null
+                    val destination = (instruction as? OneRegisterInstruction)?.registerA
+                        ?: return@mapIndexedNotNull null
+                    if (destination == p0Register ||
+                        (instruction.opcode.setsWideRegister() && destination + 1 == p0Register)
+                    ) {
+                        index
+                    } else {
+                        null
+                    }
+                }
+                if (overwrittenReceiver.isNotEmpty()) {
+                    throw PatchException(
+                        "NewX TwitterShare icon lambda receiver is overwritten before icon selection " +
+                            "in $this at ${overwrittenReceiver.joinToString()}",
+                    )
+                }
                 val parameterRegisterStart = p0Register
                 val parameterRegisters =
                     parameterRegisterStart until
@@ -497,11 +522,18 @@ val newXInlineDownloadButtonPatch =
                     excludedRegisters = parameterRegisters + iconRegister,
                     relocateBranchTargets = false,
                 ) {
+                    val receiverRegister = scratchRegister(RegisterLimit.FOUR_BIT)
+                    val markedSizeRegister = scratchRegister(RegisterLimit.FOUR_BIT)
                     val incomingIconRegister = scratchRegister()
+                    move(receiverRegister, p0Register, OBJECT_DESCRIPTOR)
+                    iget(markedSizeRegister, receiverRegister, sizeField)
                     sget(incomingIconRegister, incomingIconField)
                     invokeStatic(
-                        methodReference("$EXTENSION->selectIcon(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;"),
+                        methodReference(
+                            "$EXTENSION->selectIcon(Ljava/lang/Object;FLjava/lang/Object;)Ljava/lang/Object;",
+                        ),
                         iconRegister,
+                        markedSizeRegister,
                         incomingIconRegister,
                     )
                     moveResult(iconRegister, OBJECT_DESCRIPTOR)
@@ -516,7 +548,7 @@ val newXInlineDownloadButtonPatch =
                     val displaySizeRegister = scratchRegister()
                     move(displaySizeRegister, sizeRegister, "F")
                     invokeStatic(
-                        methodReference("$EXTENSION->displayIconSize(F)F"),
+                        methodReference("Ljava/lang/Math;->abs(F)F"),
                         displaySizeRegister,
                     )
                     moveResult(displaySizeRegister, "F")
@@ -587,10 +619,53 @@ val newXInlineDownloadButtonPatch =
         }
     }
 
+/** Run signed-size classification only for the action type whose icon branch consumes the marker. */
+private fun MutableMethod.insertMarkIconSizeHook(
+    index: Int,
+    actionRegister: Int,
+    sizeRegister: Int,
+    actionTypeField: FieldReference,
+    twitterShareActionField: FieldReference,
+    excludedRegisters: Collection<Int>,
+) {
+    if (actionTypeField.type != twitterShareActionField.definingClass) {
+        throw PatchException(
+            "NewX inline-action type and TwitterShare field disagree: " +
+                "$actionTypeField vs $twitterShareActionField",
+        )
+    }
+
+    insertHook(
+        index,
+        excludedRegisters = excludedRegisters + actionRegister + sizeRegister,
+        relocateBranchTargets = false,
+    ) {
+        val actionTypeRegister = scratchRegister(RegisterLimit.FOUR_BIT)
+        val twitterShareRegister = scratchRegister(RegisterLimit.FOUR_BIT)
+        move(actionTypeRegister, actionRegister, OBJECT_DESCRIPTOR)
+        iget(actionTypeRegister, actionTypeRegister, actionTypeField)
+        sget(twitterShareRegister, twitterShareActionField)
+        ifNe(actionTypeRegister, twitterShareRegister, Target.Local(SKIP_MARK_ICON_SIZE_LABEL))
+
+        // Stage the invoke arguments separately because the action and size can be in high registers.
+        val entryRegister = scratchRegister(RegisterLimit.BYTE)
+        val workRegister = scratchRegister(RegisterLimit.BYTE)
+        move(entryRegister, actionRegister, OBJECT_DESCRIPTOR)
+        move(workRegister, sizeRegister, "F")
+        invokeStatic(
+            methodReference("$EXTENSION->markIconSize(Ljava/lang/Object;F)F"),
+            entryRegister,
+            workRegister,
+        )
+        moveResult(workRegister, "F")
+        move(sizeRegister, workRegister, "F")
+        label(SKIP_MARK_ICON_SIZE_LABEL)
+    }
+}
+
 /** Resolve the actual size value, never mutate the shared sizing object or invent a default. */
-context(context: BytecodePatchContext)
 private fun resolveInlineIconSizeHook(method: MutableMethod): Pair<Int, Int> =
-    resolveInlineIconSizeHook(method) { type -> context.classDefByOrNull(type) }
+    resolveInlineIconSizeHook(method) { type -> classDefByOrNull(type) }
 
 internal fun resolveInlineIconSizeHook(
     method: MutableMethod,
@@ -665,7 +740,6 @@ internal fun resolveInlineIconSizeHook(
  * injected download button. Identity-gate the injected action immediately before the kind model
  * constructor and rewrite only its kind register to IconOnly, leaving native actions untouched.
  */
-context(context: BytecodePatchContext)
 private fun patchInlineActionKindOverride(
     entryModels: ResolvedNewXInlineActionModels,
     kindModels: ResolvedNewXInlineActionKindOverride,
@@ -820,7 +894,6 @@ internal fun resolveInlineActionKindRenderCall(
  * Press-state events can carry the same entry as long clicks. Resolve the semantic long-click
  * payload, its consumption by this handler, and its construction/dispatch through Function1.
  */
-context(context: BytecodePatchContext)
 private fun resolveInlineLongPressEventType(
     eventHandler: Method,
     actionEntryDescriptor: String,
@@ -837,7 +910,7 @@ private fun resolveInlineLongPressEventType(
             .filter { instruction -> instruction.opcode == Opcode.INSTANCE_OF }
             .mapNotNull { instruction -> instruction.getReference<TypeReference>()?.type }
             .distinct()
-            .mapNotNull { type -> context.classDefByOrNull(type) }
+            .mapNotNull { type -> classDefByOrNull(type) }
             .filter { candidate ->
                 candidate.interfaces.any { descriptor ->
                     descriptor.toString() == eventInterfaceDescriptor
@@ -885,39 +958,27 @@ private fun resolveInlineLongPressEventType(
             it.name == "<init>" && it.parameterTypes.map(CharSequence::toString) == listOf(actionEntryDescriptor)
         },
     )
-    requireExactlyOne(
-        "NewX inline-action long-press callback dispatch",
-        Fingerprint(
-            filters = listOf(methodCall(smali = constructor.toString())),
-            custom = { method, _ -> hasInlineActionEventDispatch(method, constructor) },
-        ).scopedMatchAll(),
-    )
+    // Multiple native renderers can dispatch the same event. The dispatch is asserted non-empty here
+    // so a missing construct-then-Function1 shape fails with the event class named, not a generic miss.
+    val dispatches = Fingerprint(
+        filters = listOf(
+            newInstance(constructor.definingClass),
+            methodCall(reference = constructor, location = MatchAfterImmediately()),
+            methodCall(
+                smali = "Lkotlin/jvm/functions/Function1;->invoke(Ljava/lang/Object;)Ljava/lang/Object;",
+                location = MatchAfterImmediately(),
+            ),
+        ),
+    ).scopedMatchAllOrNull().orEmpty()
+    if (dispatches.isEmpty()) {
+        throw PatchException(
+            "NewX inline-action long-press event ${eventClass.type} is constructed but never dispatched " +
+                "through Function1.invoke",
+        )
+    }
     return eventClass.type
 }
 
-/** The native callback constructs an entry event and immediately sends that object to Function1. */
-internal fun hasInlineActionEventDispatch(method: Method, constructor: MethodReference): Boolean {
-    val instructions = method.implementation?.instructions?.toList().orEmpty()
-    return instructions.indices.any { index ->
-        val call = instructions[index]
-        if (call.opcode !in setOf(Opcode.INVOKE_DIRECT, Opcode.INVOKE_DIRECT_RANGE) ||
-            call.getReference<MethodReference>()?.toString() != constructor.toString()
-        ) return@any false
-        val eventRegister = call.registersUsed.firstOrNull() ?: return@any false
-        // newx-resolver-lint: allow instruction-order adjacent-dispatch because the validated callback constructs and immediately sends this event.
-        val allocation = instructions.getOrNull(index - 1) ?: return@any false
-        val dispatch = instructions.getOrNull(index + 1) ?: return@any false
-        allocation.opcode == Opcode.NEW_INSTANCE &&
-            allocation.getReference<TypeReference>()?.type == constructor.definingClass &&
-            (allocation as? OneRegisterInstruction)?.registerA == eventRegister &&
-            dispatch.opcode in setOf(Opcode.INVOKE_INTERFACE, Opcode.INVOKE_INTERFACE_RANGE) &&
-            dispatch.getReference<MethodReference>()?.toString() ==
-            "Lkotlin/jvm/functions/Function1;->invoke(Ljava/lang/Object;)Ljava/lang/Object;" &&
-            dispatch.registersUsed.getOrNull(1) == eventRegister
-    }
-}
-
-context(context: BytecodePatchContext)
 private fun patchPostModelBridges(
     postModels: ResolvedNewXPostModels,
     entryModels: ResolvedNewXInlineActionModels,
@@ -932,7 +993,7 @@ private fun patchPostModelBridges(
     val repostedCanonicalPostField = postModels.repostedCanonicalPostField
     val canonicalPostMediaField = mediaModels.canonicalPostMediaField
 
-    val presenterClass = context.mutableClassDefBy(barModels.inlineActionBarDescriptor)
+    val presenterClass = mutableClassDefBy(barModels.inlineActionBarDescriptor)
     val presenterPostField = requireExactlyOne(
         "NewX inline presenter contextual-post field",
         presenterClass.fields.filter { field ->
@@ -942,7 +1003,7 @@ private fun patchPostModelBridges(
     )
     presenterClass.requirePublicFields(listOf(presenterPostField))
 
-    val extensionClass = context.mutableClassDefBy(EXTENSION)
+    val extensionClass = mutableClassDefBy(EXTENSION)
     extensionClass.portHelperBody(
         PRESENTER_POST_HELPER,
         listOf(OBJECT_DESCRIPTOR),
@@ -987,14 +1048,14 @@ private fun patchPostModelBridges(
         repostedCanonicalPostField,
     )
 
-    val entryClass = context.mutableClassDefBy(entryModels.inlineActionEntryDescriptor)
+    val entryClass = mutableClassDefBy(entryModels.inlineActionEntryDescriptor)
     val actionConstructor = requireExactlyOne(
         "NewX inline-action constructor",
         entryClass.methods.filter { method ->
             method.toString() == downloadModels.inlineActionEntryConstructor.toString()
         },
     )
-    val actionTypeClass = context.mutableClassDefBy(entryModels.postActionTypeDescriptor)
+    val actionTypeClass = mutableClassDefBy(entryModels.postActionTypeDescriptor)
     val carrierField = requireExactlyOne(
         "NewX TwitterShare action constant",
         actionTypeClass.fields.filter { field ->
@@ -1026,14 +1087,13 @@ private fun patchPostModelBridges(
  * Unwraps a timeline post item to its contextual post. The item's result is a union, so anything
  * that is not a contextual post yields null.
  */
-context(context: BytecodePatchContext)
 private fun patchContextualPostHelper(
     extensionClass: MutableClass,
     postModels: ResolvedNewXPostModels,
     timelineModels: ResolvedNewXTimelineModels,
 ) {
     val resultAccessor =
-        context.mutableClassDefBy(timelineModels.postDescriptor)
+        mutableClassDefBy(timelineModels.postDescriptor)
             .resolveFieldAccessor(timelineModels.postResultField, "timeline post result")
     val stub = extensionClass.requireHelper(CONTEXTUAL_POST_HELPER, listOf(OBJECT_DESCRIPTOR))
     val helper =
@@ -1111,7 +1171,6 @@ private fun MutableClass.requireBooleanHelper(
         },
     )
 
-context(_: BytecodePatchContext)
 private fun resolveIconField(resourceName: String): FieldReference {
     val iconResourceId = resourceId(ResourceType.DRAWABLE, resourceName)
     val fields =
