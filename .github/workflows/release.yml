@@ -153,10 +153,14 @@ jobs:
         run: |
           set -euo pipefail
           VERSION="${{ steps.version.outputs.version }}"
+          TARGET_BRANCH="main"
+          if [ "${{ steps.version.outputs.prerelease }}" = "true" ]; then
+            TARGET_BRANCH="dev"
+          fi
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git fetch origin main
-          git checkout -B main origin/main
+          git fetch origin "$TARGET_BRANCH"
+          git checkout -B "$TARGET_BRANCH" "origin/$TARGET_BRANCH"
           python3 scripts/update_bundle_json.py \
             --version "$VERSION" --notes bins/release-notes.md
           git add patches-bundle.json
@@ -165,4 +169,4 @@ jobs:
             exit 0
           fi
           git commit -m "chore: update release metadata for v$VERSION [skip ci]"
-          git push origin main
+          git push origin "$TARGET_BRANCH"
