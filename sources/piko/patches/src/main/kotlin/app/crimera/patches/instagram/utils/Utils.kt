@@ -11,7 +11,6 @@ import app.crimera.patches.instagram.misc.settings.SettingsStatusLoadFingerprint
 import app.crimera.patches.instagram.utils.Constants.LOAD_FLAGS_DESCRIPTOR
 import app.crimera.patches.instagram.utils.Constants.SSTS_DESCRIPTOR
 import app.morphe.patcher.Fingerprint
-import app.morphe.patcher.InstructionFilter
 import app.morphe.patcher.InstructionLocation.MatchAfterImmediately
 import app.morphe.patcher.Match
 import app.morphe.patcher.extensions.InstructionExtensions.addInstruction
@@ -47,14 +46,8 @@ internal fun storyComponentType(label: String) = Fingerprint(
     returnType = "Ljava/lang/String;",
     parameters = emptyList(),
     filters = listOf(
-        string(label),
-        opcode(Opcode.RETURN_OBJECT, location = MatchAfterImmediately()),
+        opcode(Opcode.INSTANCE_OF),
+        opcode(Opcode.IF_EQZ, location = MatchAfterImmediately()),
+        string(label, location = MatchAfterImmediately()),
     ),
-).originalClassDef.type
-
-internal fun storyBindingFingerprint(component: String, filters: List<InstructionFilter>) = Fingerprint(
-    definingClass = component,
-    parameters = listOf("Ljava/lang/Object;"),
-    returnType = "V",
-    filters = filters,
-)
+).instructionMatches.first().typeReference

@@ -6,8 +6,6 @@
 
 package app.crimera.patches.instagram.entity.directItem
 
-import app.crimera.patches.instagram.entity.decoder.MEDIA_CLASS_NAME
-import app.crimera.patches.instagram.entity.decoder.decoderEntity
 import app.crimera.utils.changeFirstString
 import app.crimera.utils.changeString
 import app.crimera.utils.classNameToExtension
@@ -22,6 +20,8 @@ import app.morphe.util.indexOfFirstInstructionReversedOrThrow
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.builder.BuilderOffsetInstruction
 import com.android.tools.smali.dexlib2.iface.reference.FieldReference
+
+private const val MEDIA_CLASS = "Lcom/instagram/feed/media/Media;"
 
 /**
  * Field assigned with the value of the JSON [key] by the parser of [parserClass].
@@ -56,48 +56,51 @@ val directItemEntity =
     patch(
         description = "Decodes obfuscated DirectItem (DM) field names at patch time.",
     ) {
-        dependsOn(decoderEntity)
         execute {
             val parserClass = DirectItemJsonParserFingerprint.originalClassDef.type
-            val baseParserClass = DirectItemJsonParserFingerprint.instructionMatches[3].methodReference.definingClass
 
-            val itemId = jsonKeyField("item_id", baseParserClass)
+            val itemId = jsonKeyField("item_id", parserClass)
             GetItemIdExtension.changeFirstString(itemId.name)
-            GetClientContextExtension.changeFirstString(jsonKeyField("client_context", baseParserClass).name)
+            GetClientContextExtension.changeFirstString(jsonKeyField("client_context", parserClass).name)
             GetBaseClassNameExtension.changeFirstString(classNameToExtension(itemId.definingClass))
 
-            GetUserIdExtension.changeFirstString(jsonKeyField("user_id", baseParserClass).name)
+            GetUserIdExtension.changeFirstString(jsonKeyField("user_id", parserClass).name)
 
             // Text and reaction share their assignment.
-            val textField = jsonSharedKeyField("text", baseParserClass)
+            val textField = jsonSharedKeyField("text", parserClass)
             GetTextExtension.changeString("baseTextField", textField.name)
             SetTextExtension.changeString("baseTextField", textField.name)
 
-            GetTimestampRawExtension.changeFirstString(jsonKeyField("timestamp", baseParserClass).name)
+            GetTimestampRawExtension.changeFirstString(jsonKeyField("timestamp", parserClass).name)
 
-            val hideField = jsonKeyField("hide_in_thread", baseParserClass).name
+            val hideField = jsonKeyField("hide_in_thread", parserClass).name
             IsHideInThreadExtension.changeFirstString(hideField)
             SetHideInThreadExtension.changeFirstString(hideField)
 
-            IsSentByViewerExtension.changeFirstString(
-                sentByViewerFieldFingerprint(baseParserClass, itemId.definingClass).instructionMatches[2].fieldReference.name,
-            )
+            IsSentByViewerExtension.changeFirstString(jsonKeyField("is_sent_by_viewer", parserClass).name)
 
-            GetThreadKeyExtension.changeFirstString(jsonKeyField("thread_key", baseParserClass).name)
+            GetThreadKeyExtension.changeFirstString(jsonKeyField("thread_key", parserClass).name)
 
-            val itemTypeField = jsonSharedKeyField("item_type", baseParserClass)
+            val itemTypeField = jsonSharedKeyField("item_type", parserClass)
             GetItemTypeExtension.changeFirstString(itemTypeField.name)
 
-            // getDeclaredField needs the concrete item class because the base class has no media fields.
+            // Media resolution. Every supported DM media shape carries a com.instagram.feed.media.Media
+            // object, either directly or in a wrapper, and is resolved by its JSON key.
+            //
+            // NOTE: animated_media, story_share, xma and link are intentionally NOT resolved, their
+            // URL sits in an obfuscated wrapper with no stable type/getter anchor (e.g. GifUrlImpl:
+            // three indistinguishable String fields). Adding them would be fragile to maintain, so
+            // those shapes degrade to a "[type]" label at runtime. See DirectItem.getMediaUrl().
             val mediaField = jsonKeyField("media", parserClass)
+            // Concrete item class, a subclass of the scalar base class, which is why media must be read off it.
             val itemClass = mediaField.definingClass
+            // Class.forName needs the binary name (X.6fW), not the smali descriptor (LX/6fW;).
             GetMediaClassNameExtension.changeFirstString(classNameToExtension(itemClass))
             FieldMediaExtension.changeFirstString(mediaField.name)
             FieldMediaShareExtension.changeFirstString(jsonKeyField("media_share", parserClass).name)
             FieldRavenMediaExtension.changeFirstString(jsonKeyField("raven_media", parserClass).name)
 
-            // Both the field and its Media type can be obfuscated. Match the type resolved from this APK.
-            // Wrappers like animated_media lack a unique URL field and cannot use this lookup.
+            // Wrapped shapes: wrapper field on the item class, then the Media field of the wrapper.
             listOf(
                 Triple("clip", FieldClipExtension, FieldClipMediaExtension),
                 Triple("reel_share", FieldReelExtension, FieldReelMediaExtension),
@@ -107,9 +110,7 @@ val directItemEntity =
             ).forEach { (key, wrapperExtension, mediaExtension) ->
                 val wrapperField = jsonKeyField(key, parserClass)
                 wrapperExtension.changeFirstString(wrapperField.name)
-                mediaExtension.changeFirstString(
-                    classDefBy(wrapperField.type).instanceFields.single { it.type == MEDIA_CLASS_NAME }.name,
-                )
+                mediaExtension.changeFirstString(classDefBy(wrapperField.type).fields.first { it.type == MEDIA_CLASS }.name)
             }
 
             // MQTT items store text in an Object field on the item class, set after the item type.

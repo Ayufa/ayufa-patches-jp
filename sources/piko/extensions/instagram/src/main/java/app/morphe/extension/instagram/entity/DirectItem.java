@@ -41,7 +41,7 @@ public class DirectItem extends Entity {
         return CLASS_CACHE.get(className);
     }
 
-    /** Binary name of the base class that declares the scalar fields. */
+    /** Binary name of the DirectItem base class (patched, e.g. {@code X.9ZA}). */
     private String getBaseClassName() {
         return "className";
     }
@@ -193,12 +193,18 @@ public class DirectItem extends Entity {
         }
     }
 
-    /** Binary name of the concrete item class that declares the media fields. */
+    // Media URL resolution. Every supported shape carries an unobfuscated Media object (the stable
+    // anchor); field names below are placeholders rewritten at patch time by directItemEntity.
+    //   * DIRECT  — a Media field (media, media_share, raven_media).
+    //   * WRAPPED — a reshare/voice wrapper holding a Media (clip, reel_share, voice_media).
+    // Not resolved (no stable type anchor): animated_media, story_share, xma, link -> "[type]" label.
+
+    /** Binary name of the concrete item class (e.g. X/6fW) that declares the media fields. */
     private String mediaClassName() { return "mediaClassName"; }
 
     private Class<?> mediaClass() throws Exception { return resolveClass(this.mediaClassName()); }
 
-    // directItemEntity resolves direct fields by JSON key and wrapped Media by its type in the target APK.
+    // Field-name providers — one placeholder each, rewritten at patch time via changeFirstString.
     private String fieldMedia()        { return "fieldName"; } // media        -> Media
     private String fieldMediaShare()   { return "fieldName"; } // media_share  -> Media
     private String fieldRavenMedia()   { return "fieldName"; } // raven_media  -> Media
@@ -248,7 +254,7 @@ public class DirectItem extends Entity {
         }
     }
 
-    /** Direct and wrapped media URLs. XMA reshares use {@link #xmaReshareLink()} as a fallback. */
+    /** First usable media URL (image/video/audio) across all supported DM shapes. */
     public String getMediaUrl() {
         String[] urls = {
             directMediaUrl(this.fieldMedia()),

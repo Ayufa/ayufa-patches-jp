@@ -18,14 +18,13 @@ val reelResponseItemEntity =
     ) {
         dependsOn(decoderEntity)
         execute {
-            // The tray also accepts immutable Pando items, which store these values differently.
-            val methods = classDefBy("Lcom/instagram/model/reels/ReelResponseItemIntf;").methods
-            fun getter(returnType: String) = methods.single {
-                it.parameterTypes.isEmpty() && it.returnType == returnType
-            }.name
+            val classFields = classDefBy("Lcom/instagram/model/reels/ReelResponseItem;").fields
 
-            GetReelTypeExtensionFingerprint.changeFirstString(getter(ReelTypeEnumInitFingerprint.originalClassDef.type))
-            GetUserDataExtensionFingerprint.changeFirstString(getter(USER_MODEL_CLASS_NAME))
+            val reelTypeFieldName = classFields.first { it.type == ReelTypeEnumInitFingerprint.originalClassDef.type }.name
+            GetReelTypeExtensionFingerprint.changeFirstString(reelTypeFieldName)
+
+            val userFieldName = classFields.first { it.type == USER_MODEL_CLASS_NAME }.name
+            GetUserDataExtensionFingerprint.changeFirstString(userFieldName)
 
             GetMediaCountExtensionFingerprint.changeFirstString(
                 ReelMediaCountFingerprint.originalMethod.name,

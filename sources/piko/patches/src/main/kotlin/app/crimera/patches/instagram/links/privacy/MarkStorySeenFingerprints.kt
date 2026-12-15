@@ -6,7 +6,6 @@
 
 package app.crimera.patches.instagram.links.privacy
 
-import app.crimera.patches.instagram.entity.decoder.MEDIA_CLASS_NAME
 import app.crimera.patches.instagram.utils.Constants.USER_SESSION_CLASS
 import app.morphe.patcher.Fingerprint
 import app.morphe.patcher.InstructionLocation.MatchAfterImmediately
@@ -20,8 +19,10 @@ import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 
 internal const val REEL_ITEM_CLASS = "Lcom/instagram/model/reels/ReelItem;"
+internal const val MEDIA_CLASS = "Lcom/instagram/feed/media/Media;"
 internal const val VIEW_CLASS = "Landroid/view/View;"
 internal const val STRING_CLASS = "Ljava/lang/String;"
+internal const val STORY_HEADER_BIND_TRACE = "ReelViewerItemBinder.bindHeaderViews"
 internal const val STORY_SEEN_BRIDGE_DESCRIPTOR =
     "Lapp/morphe/extension/instagram/patches/story/StorySeenBridge;"
 internal const val STORY_SEEN_BUTTON_DESCRIPTOR =
@@ -77,10 +78,10 @@ internal fun storySeenScheduleFingerprint(pendingSeenClass: String, requestBuild
     returnType = "V",
     parameters = listOf(pendingSeenClass),
     filters = listOf(
-        methodCall(reference = requestBuilder),
-        opcode(Opcode.MOVE_RESULT_OBJECT, location = MatchAfterImmediately()),
-        // The callback is registered before the request manager is obtained.
+        // Request manager.
         methodCall(parameters = listOf(USER_SESSION_CLASS), returnType = "L", opcode = Opcode.INVOKE_STATIC),
+        opcode(Opcode.MOVE_RESULT_OBJECT, location = MatchAfterImmediately()),
+        methodCall(reference = requestBuilder, location = MatchAfterImmediately()),
         opcode(Opcode.MOVE_RESULT_OBJECT, location = MatchAfterImmediately()),
         // Schedule the request.
         methodCall(parameters = listOf("L"), returnType = "V", opcode = Opcode.INVOKE_VIRTUAL, location = MatchAfterImmediately()),
@@ -116,19 +117,14 @@ internal fun consumedStoryFingerprint(pendingSeenClass: String) = Fingerprint(
         // 14: Story media.
         fieldAccess(
             definingClass = REEL_ITEM_CLASS,
-            type = MEDIA_CLASS_NAME,
+            type = MEDIA_CLASS,
             opcode = Opcode.IGET_OBJECT,
             location = MatchAfterImmediately(),
         ),
         // 15: Story media conversion with the native caller id.
-        string("itas-android"),
-        opcode(Opcode.CONST, location = MatchAfterImmediately()),
-        methodCall(
-            definingClass = MEDIA_CLASS_NAME,
-            parameters = listOf("I", STRING_CLASS),
-            opcode = Opcode.INVOKE_VIRTUAL,
-            location = MatchAfterImmediately(),
-        ),
+        opcode(Opcode.CONST),
+        string("itas-android", location = MatchAfterImmediately()),
+        methodCall(definingClass = MEDIA_CLASS, parameters = listOf(STRING_CLASS, "I"), location = MatchAfterImmediately()),
         opcode(Opcode.MOVE_RESULT_OBJECT, location = MatchAfterImmediately()),
         // 19: Adds the story to the pending seen stories.
         methodCall(
@@ -148,21 +144,19 @@ internal fun consumedStoryFingerprint(pendingSeenClass: String) = Fingerprint(
 internal const val STORY_HEADER_SESSION_PARAMETER = 1
 internal const val STORY_HEADER_ITEM_PARAMETER = 2
 internal const val STORY_HEADER_REEL_PARAMETER = 3
-internal const val STORY_HEADER_HOLDER_PARAMETER = 9
+internal const val STORY_HEADER_HOLDER_PARAMETER = 8
 
-internal fun storyHeaderBindingFingerprint(holderClass: String, reelClass: String) = Fingerprint(
+internal object StoryHeaderBindingFingerprint : Fingerprint(
+    returnType = "V",
+    parameters = listOf("L", USER_SESSION_CLASS, REEL_ITEM_CLASS, "L", "L", "L", "L", "L", "L", "Z"),
+    strings = listOf(STORY_HEADER_BIND_TRACE),
+)
+
+internal object StoryToolbarBindingFingerprint : Fingerprint(
     accessFlags = listOf(AccessFlags.PUBLIC, AccessFlags.STATIC, AccessFlags.FINAL),
     returnType = "V",
-    parameters = listOf("L", USER_SESSION_CLASS, REEL_ITEM_CLASS, reelClass, "L", "L", "L", "L", "L", holderClass, "L"),
-    filters = listOf(
-        string("ReelViewerItemBinder.bindToolbarViews"),
-        fieldAccess(definingClass = holderClass, opcode = Opcode.IGET_OBJECT),
-        methodCall(
-            parameters = listOf(USER_SESSION_CLASS, REEL_ITEM_CLASS, reelClass, "L", "L", "L", "L", "Z", "Z"),
-            returnType = "V",
-            opcode = Opcode.INVOKE_STATIC_RANGE,
-        ),
-    ),
+    parameters = listOf("L", USER_SESSION_CLASS, REEL_ITEM_CLASS, "L", "L", "L", "L", "L", "L", "I", "Z"),
+    filters = listOf(string("ReelViewerItemBinder.bindToolbarViews")),
 )
 
 /**
@@ -199,8 +193,27 @@ internal object StandardStoryProgressFingerprint : Fingerprint(
     returnType = "V",
     parameters = listOf("L", "I"),
     filters = listOf(
-        opcode(Opcode.PACKED_SWITCH),
-        fieldAccess(definingClass = "this", type = REEL_ITEM_CLASS, opcode = Opcode.IGET_OBJECT),
+        methodCall(smali = SET_STORY_PROGRESS),
+        opcode(Opcode.RETURN_VOID, location = MatchAfterImmediately()),
+        // Story consumption is handled by a private helper.
+        methodCall(
+            definingClass = "this",
+            parameters = listOf("L"),
+            returnType = "V",
+            opcode = Opcode.INVOKE_DIRECT,
+            location = MatchAfterImmediately(),
+        ),
+    ),
+)
+
+internal object DelegatedStoryProgressFingerprint : Fingerprint(
+    returnType = "V",
+    parameters = listOf("L", "I"),
+    filters = listOf(
+        methodCall(definingClass = "this", parameters = listOf("F"), returnType = "V", opcode = Opcode.INVOKE_DIRECT),
+        // The segmented progress update is delegated to a separate holder.
+        methodCall(parameters = listOf("L", "L"), returnType = "V", opcode = Opcode.INVOKE_VIRTUAL),
+        opcode(Opcode.RETURN_VOID, location = MatchAfterImmediately()),
         methodCall(parameters = listOf(REEL_ITEM_CLASS, "L", "Z"), returnType = "V", opcode = Opcode.INVOKE_INTERFACE),
         methodCall(definingClass = "this", parameters = listOf("L"), returnType = "V", opcode = Opcode.INVOKE_DIRECT),
     ),

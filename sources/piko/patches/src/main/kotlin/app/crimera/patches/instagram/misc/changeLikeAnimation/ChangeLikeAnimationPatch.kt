@@ -80,7 +80,7 @@ private object LikeAnimationStartFingerprint : Fingerprint(
 private object LikeAnimationPlaybackFingerprint : Fingerprint(
     definingClass = LIKE_VIEW,
     returnType = "V",
-    parameters = listOf("F", "Z"),
+    parameters = listOf("Z", "F"),
     filters = listOf(
         // Native animation start.
         methodCall(opcode = Opcode.INVOKE_VIRTUAL, parameters = emptyList(), returnType = "V"),

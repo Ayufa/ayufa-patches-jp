@@ -21,7 +21,6 @@ import app.morphe.patcher.extensions.InstructionExtensions.addInstruction
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.fieldAccess
 import app.morphe.patcher.methodCall
-import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.patch
 import app.morphe.patcher.string
 import com.android.tools.smali.dexlib2.AccessFlags
@@ -36,16 +35,9 @@ private const val STRING = "Ljava/lang/String;"
 
 private object ProfileConfigByUserIdFingerprint : Fingerprint(
     isStatic = true,
-    returnType = "V",
-    filters = listOf(
-        string("reel_viewer_go_to_profile"),
-        string("reelProfileOpener"),
-        methodCall(
-            opcode = Opcode.INVOKE_STATIC, parameters = listOf(USER_SESSION_CLASS, STRING, STRING, STRING),
-            returnType = "L",
-        ),
-        methodCall(opcode = Opcode.INVOKE_VIRTUAL, parameters = emptyList(), returnType = PROFILE_CONFIG),
-    ),
+    parameters = listOf(USER_SESSION_CLASS, STRING, STRING, STRING),
+    returnType = PROFILE_CONFIG,
+    filters = listOf(methodCall(opcode = Opcode.INVOKE_VIRTUAL, parameters = emptyList(), returnType = PROFILE_CONFIG)),
 )
 
 private object OpenProfileFingerprint : Fingerprint(
@@ -86,12 +78,7 @@ val viewStoryMentionsPatch =
         compatibleWith(COMPATIBILITY_INSTAGRAM)
 
         execute {
-            val profile = ProfileConfigByUserIdFingerprint.instructionMatches
-            val builder = profile[2].methodReference
-            val createConfig = profile[3].methodReference
-            if (builder.returnType != createConfig.definingClass) {
-                throw PatchException("Unexpected story profile builder type")
-            }
+            val createConfig = ProfileConfigByUserIdFingerprint.originalMethod
             val openProfile = OpenProfileFingerprint.originalMethod
             Fingerprint(
                 definingClass = MENTIONS_CLASS,
@@ -101,9 +88,7 @@ val viewStoryMentionsPatch =
             ).method.addInstructions(
                 0,
                 """
-                invoke-static/range {p1 .. p4}, $builder
-                move-result-object p2
-                invoke-virtual {p2}, $createConfig
+                invoke-static/range {p1 .. p4}, $createConfig
                 move-result-object p2
                 invoke-static/range {p0 .. p2}, $openProfile
                 """,

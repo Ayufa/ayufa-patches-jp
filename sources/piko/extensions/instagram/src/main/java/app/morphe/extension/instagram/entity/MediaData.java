@@ -52,6 +52,27 @@ public class MediaData extends Entity {
         return Class.forName("className");
     }
 
+    // MediaData instances can outlive a single call (e.g. captured in a download dialog's click
+    // listener), so only whether the wrapper field exists is cached, not its value - the value is
+    // still re-read fresh every call. On current app versions the field is gone (see below), so
+    // this only saves the repeated NoSuchFieldException on every uncached call.
+    private Boolean extendedDataFieldExists;
+
+    private Object getExtendedData() throws Exception {
+        if (Boolean.FALSE.equals(extendedDataFieldExists)) return this.obj;
+
+        try {
+            Object result = super.getField("fieldName");
+            extendedDataFieldExists = true;
+            return result != null ? result : this.obj;
+        } catch (Exception ignored) {
+            // v441 folded the mutable media dict into Media itself, so there is no wrapper field to
+            // hop through and the getters sit directly on the media object.
+            extendedDataFieldExists = false;
+            return this.obj;
+        }
+    }
+
     public String getShortcode() {
         long instaId = Long.valueOf(this.getPostID());
 
@@ -75,7 +96,7 @@ public class MediaData extends Entity {
 
     public String getPostID() {
         try {
-            String postId_ts = (String) modelValue("id");
+            String postId_ts = (String) super.getMethod(this.getExtendedData(), "getId");
             return postId_ts.split("_")[0];
         } catch (Exception e) {
         }
@@ -101,7 +122,7 @@ public class MediaData extends Entity {
     }
 
     private String getPostTypeKey() throws Exception {
-        return (String) modelValue("product_type");
+        return (String) super.getField(this.getMoreExtendedData(), "fieldName");
     }
 
     private List<MediaData> getCarouselMediaData() throws Exception {
@@ -122,7 +143,7 @@ public class MediaData extends Entity {
     }
 
     public Long getTakenAtSeconds() throws Exception {
-        return (Long) modelValue("taken_at");
+        return (Long) super.getMethod(this.getExtendedData(), "taken_at");
     }
 
     public boolean isVideo() throws Exception {
@@ -167,7 +188,7 @@ public class MediaData extends Entity {
     }
 
     public UserData getUserDataWithoutUserSession() throws Exception {
-        Object userData = modelValue("user");
+        Object userData = super.getMethod(this.getExtendedData(), "methodName");
         return new UserData(userData);
     }
 
@@ -186,12 +207,12 @@ public class MediaData extends Entity {
     }
 
     public HashSet<UserData> getMentionSet() throws Exception {
-        Object result = modelValue("reel_mentions");
+        Object result =  super.getMethod(this.getExtendedData(), "methodName");
         if (result != null) {
             List userInteractionList = (List) result;
             HashSet<UserData> userDataHashSet = new HashSet<>();
             for(Object data:userInteractionList){
-                Object userData = new Entity(data).modelValue("user");
+                Object userData = super.getMethod(data, "methodName2");
                 userDataHashSet.add(new UserData(userData));
             }
             return userDataHashSet;
@@ -200,7 +221,7 @@ public class MediaData extends Entity {
     }
 
     public List<Object> getMediaList() throws Exception {
-        List mediaList = (List) modelValue("carousel_media");
+        List mediaList = (List) super.getMethod(this.getExtendedData(), "methodName");
         if (mediaList != null) {
             return mediaList;
         }
@@ -218,16 +239,43 @@ public class MediaData extends Entity {
         return mediaList.get(safePosition);
     }
 
-    public List<VideoData> getVideoVariants() throws Exception {
-        List<?> variants = (List<?>) modelValue("video_versions");
-        if (variants == null) return null;
+    private Object getMoreExtendedData() throws Exception {
+        // This field always exists (unlike getExtendedData()'s), so there's no exception overhead
+        // to save here - always read fresh since the instance can outlive a single call.
+        return super.getField(this.getExtendedData(), "fieldName");
+    }
+
+    private List getVideoVariantsV1() throws Exception {
+        Object variantObject = super.getMethod(this.getExtendedData(), "methodName");
+        if (variantObject != null){
+            List variantList = (List) variantObject;
+
+            List<VideoData> videoList = new ArrayList<>();
+            variantList.forEach(item -> videoList.add(new VideoData(item)));
+            return videoList;
+
+        }
+        return null;
+    }
+
+    private List getVideoVariantsV2() throws Exception {
+        List variantList = (List) super.getField(this.getMoreExtendedData(), "fieldName");
+
         List<VideoData> videoList = new ArrayList<>();
-        variants.forEach(item -> videoList.add(new VideoData(item)));
+        variantList.forEach(item -> videoList.add(new VideoData(item)));
         return videoList;
     }
 
+    public List<VideoData> getVideoVariants() throws Exception {
+        try {
+            return this.getVideoVariantsV2();
+        } catch (Exception e) {
+            return this.getVideoVariantsV1();
+        }
+    }
+
     public List<ImageData> getImageVariants() throws Exception {
-        Object imageInfoObject = modelValue("image_versions2");
+        Object imageInfoObject = (Object) super.getField(this.getMoreExtendedData(), "fieldName");
         List variantList = (List) super.getMethod(imageInfoObject, "methodName");
 
         List<ImageData> imageList = new ArrayList<>();
@@ -236,7 +284,7 @@ public class MediaData extends Entity {
     }
 
     private Object[] getAdditionalImageCandidates() throws Exception {
-        Object imageInfo = modelValue("image_versions2");
+        Object imageInfo = super.getField(this.getMoreExtendedData(), "fieldName");
         if (imageInfo == null) return new Object[0];
         Class<?> imageInfoType = Class.forName("com.instagram.model.mediasize.ImageInfo");
         Object additional = imageInfoType.getMethod("additionalMethod").invoke(imageInfo);
@@ -302,7 +350,7 @@ public class MediaData extends Entity {
     // Through the app's getter, not the dict field it caches into: that field can stay null until
     // the getter has run once.
     private String getVideoDashManifest() throws Exception {
-        return (String) modelValue("video_dash_manifest");
+        return (String) super.getMethod(this.getExtendedData(), "methodName");
     }
 
     public Supplier<Map<String, DashIndex>> getDashIndexReader() {
@@ -333,7 +381,7 @@ public class MediaData extends Entity {
 
     /** Whether the video has a sound track, by the app's has_audio flag; true when the flag is missing. */
     public boolean hasAudioTrack() throws Exception {
-        Boolean hasAudio = (Boolean) modelValue("has_audio");
+        Boolean hasAudio = (Boolean) super.getMethod(this.getExtendedData(), "methodName");
         return hasAudio == null || hasAudio;
     }
 
@@ -431,12 +479,12 @@ public class MediaData extends Entity {
     }
 
     private TrackDataIntf getTrackDataIntf() throws Exception {
-        Object metadata = modelValue("clips_metadata");
+        Object metadata = super.getMethod(this.obj, "clipsMetadata");
         Object result;
         if (metadata != null) {
             result = super.getMethod(metadata, "clipsMusicInfo");
         } else {
-            metadata = modelValue("music_metadata");
+            metadata = super.getMethod(this.obj, "musicMetadata");
             if (metadata == null) return null;
             result = super.getMethod(metadata, "musicInfo");
         }
@@ -460,12 +508,12 @@ public class MediaData extends Entity {
     }
 
     public String getDescriptionText() throws Exception {
-        Object caption = modelValue("caption");
-        return caption != null ? (String) new Entity(caption).modelValue("text") : null;
+        Object caption = super.getMethod("captionMethod");
+        return caption != null ? (String) super.getMethod(caption, "textMethod") : null;
     }
 
     public String getMessageAudioUrl() throws Exception {
-        Object audioIntfObject = modelValue("audio");
+        Object audioIntfObject = super.getMethod(this.getExtendedData(), "methodName");
         return audioIntfObject != null ? (String) super.getMethod(audioIntfObject, "BAj") : null;
     }
 

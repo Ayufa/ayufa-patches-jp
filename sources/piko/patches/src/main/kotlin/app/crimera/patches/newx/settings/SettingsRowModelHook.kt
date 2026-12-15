@@ -68,7 +68,8 @@ private val APPEND_ROW_DESCRIPTOR =
  *
  * Resolves the root list builder from the "Additional resources" title (an `(I)V` text-model
  * construction followed by the row model construction), derives the row model's real constructor
- * from its parameter roles, and returns it.
+ * from its parameter roles, and returns it. Returns null when the target has no such builder
+ * (older releases build the root list through the legacy row model that the renderer hook covers).
  */
 internal data class SettingsRowModelTarget(
     val builderMethod: MethodReference,
@@ -103,7 +104,7 @@ private data class InvokedRowConstructor(
     val titleParameterIndex: Int,
 )
 
-internal fun resolveSettingsRowModelTarget(): SettingsRowModelTarget {
+internal fun resolveSettingsRowModelTarget(): SettingsRowModelTarget? {
     val titleResourceId = resourceId(ResourceType.STRING, STRING_RESOURCE_NAME)
     val builders =
         Fingerprint(
@@ -128,7 +129,7 @@ internal fun resolveSettingsRowModelTarget(): SettingsRowModelTarget {
         } else {
             distinctTargets
         }
-    return requireExactlyOne(
+    return requireAtMostOne(
         label = "NewX settings row model target",
         candidates = resolvedTargets,
     )

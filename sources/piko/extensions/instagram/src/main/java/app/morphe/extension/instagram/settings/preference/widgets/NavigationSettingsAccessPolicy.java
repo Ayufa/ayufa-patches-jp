@@ -7,7 +7,6 @@
 package app.morphe.extension.instagram.settings.preference.widgets;
 
 import app.morphe.extension.instagram.constants.Constants;
-import app.morphe.extension.instagram.patches.navigation.NavigationBarPatch;
 import app.morphe.extension.instagram.patches.navigation.NavigationBarPatch.Tab;
 import app.morphe.extension.instagram.utils.Pref;
 
@@ -36,7 +35,7 @@ final class NavigationSettingsAccessPolicy {
     ) {
         if (requestedVisible == null || actionBarsWithSettings == null) return false;
 
-        Set<Tab> visible = NavigationBarPatch.needsHomeFallback(requestedVisible)
+        Set<Tab> visible = requestedVisible.isEmpty()
                 ? Collections.singleton(Tab.HOME)
                 : requestedVisible;
         boolean anyActionBarHasSettings = !actionBarsWithSettings.isEmpty();

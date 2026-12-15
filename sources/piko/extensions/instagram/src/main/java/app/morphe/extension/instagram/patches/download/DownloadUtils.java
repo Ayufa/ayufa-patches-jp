@@ -38,7 +38,6 @@ import app.morphe.extension.instagram.constants.PostType;
 import app.morphe.extension.instagram.constants.UI;
 import app.morphe.extension.instagram.settings.Settings;
 import app.morphe.extension.instagram.utils.Pref;
-import app.morphe.extension.instagram.utils.InstaUtils;
 import app.morphe.extension.instagram.utils.MediaUrls;
 import app.morphe.extension.crimera.sharedPreference.SharedPref;
 import app.morphe.extension.instagram.settings.SettingsStatus;
@@ -192,7 +191,7 @@ public class DownloadUtils {
                         downloadMedia(context, mediaInfo, position, filenameIndex, MediaType.IMAGE);
 
                     } else if (selectedOption.equals(str("piko_copy_media_link"))) {
-                        InstaUtils.setClipboard(MediaUrls.forViewing(currentMediaData.getMediaLink()));
+                        Utils.setClipboard(MediaUrls.forViewing(currentMediaData.getMediaLink()));
                         Utils.showToastShort(str("piko_copied_media_link"));
 
                     } else if (selectedOption.equals(str("piko_open_video_externally")) || selectedOption.equals(str("piko_open_image_externally"))) {
@@ -545,6 +544,7 @@ public class DownloadUtils {
     }
 
     private static final Object FEED_DOWNLOAD_BUTTON_TAG = new Object();
+    private static final String MEDIA_CLASS_NAME = "com.instagram.feed.media.Media";
 
     /** Shared by the injected Litho component and the view holder hook. */
     public static boolean isFeedDownloadButtonEnabled() {
@@ -608,11 +608,10 @@ public class DownloadUtils {
 
     /** Unwraps a feed row state to the single `Media` it holds; anything else is returned as is. */
     static Object extractMedia(Object source) {
-        String mediaClass = "mediaClass";
-        if (source == null || mediaClass.equals(source.getClass().getName())) return source;
+        if (source == null || MEDIA_CLASS_NAME.equals(source.getClass().getName())) return source;
         try {
             for (Field field : source.getClass().getDeclaredFields()) {
-                if (!mediaClass.equals(field.getType().getName())) continue;
+                if (!MEDIA_CLASS_NAME.equals(field.getType().getName())) continue;
                 field.setAccessible(true);
                 Object media = field.get(source);
                 if (media != null) return media;

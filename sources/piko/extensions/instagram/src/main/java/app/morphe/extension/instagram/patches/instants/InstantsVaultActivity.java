@@ -74,7 +74,6 @@ import app.morphe.extension.instagram.db.PikoInstantsDb.SavedInstant;
 import app.morphe.extension.instagram.patches.download.DownloadUtils;
 import app.morphe.extension.instagram.patches.download.DownloadFileNameFormatter;
 import app.morphe.extension.instagram.settings.ActivityHook;
-import app.morphe.extension.instagram.utils.InstaUtils;
 import app.morphe.extension.instagram.utils.MediaUrls;
 import app.morphe.extension.instagram.utils.Pref;
 import app.morphe.extension.shared.Logger;
@@ -813,7 +812,7 @@ public final class InstantsVaultActivity {
                         long clickedAtMillis = System.currentTimeMillis();
                         download(row, url, opensVideo, clickedAtMillis);
                     } else if (which == 2) {
-                        InstaUtils.setClipboard(MediaUrls.forViewing(url));
+                        Utils.setClipboard(MediaUrls.forViewing(url));
                         Utils.showToastShort(str("piko_copied_media_link"));
                     } else {
                         ActivityHook.handleUrlIntent(opensVideo, url);

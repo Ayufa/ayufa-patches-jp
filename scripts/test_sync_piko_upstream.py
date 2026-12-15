@@ -8,8 +8,8 @@ import sync_piko_upstream as sync
 
 
 class SyncPikoUpstreamTests(unittest.TestCase):
-    def test_tracks_dev_branch(self):
-        self.assertEqual(sync.UPSTREAM_BRANCH, "dev")
+    def test_tracks_stable_main(self):
+        self.assertEqual(sync.UPSTREAM_BRANCH, "main")
 
     def test_extracts_all_patches_including_cross_package_names(self):
         source = '''{"patches":[

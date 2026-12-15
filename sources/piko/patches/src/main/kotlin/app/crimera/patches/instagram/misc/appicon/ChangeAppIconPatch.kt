@@ -167,8 +167,7 @@ internal fun addIconLaunchers(manifest: Document, preset: String?, imageHash: St
         setAttribute("android:taskAffinity", "")
         setAttribute("android:noHistory", "true")
         setAttribute("android:excludeFromRecents", "true")
-        // Instagram can substitute its splash activity during startup. It inherits this theme and must be able to resume.
-        setAttribute("android:theme", "@android:style/Theme.Translucent.NoTitleBar")
+        setAttribute("android:theme", "@android:style/Theme.NoDisplay")
     }, sources.first())
     val launchers = sources.associate { source ->
         val stockName = source.getAttribute("android:name")

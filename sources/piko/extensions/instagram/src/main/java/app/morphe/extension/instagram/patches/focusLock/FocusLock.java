@@ -12,7 +12,6 @@ import android.text.format.DateFormat;
 
 import java.util.Date;
 
-import app.morphe.extension.crimera.sharedPreference.SharedPref;
 import app.morphe.extension.instagram.settings.BooleanSetting;
 import app.morphe.extension.instagram.settings.Settings;
 import app.morphe.extension.instagram.utils.Pref;
@@ -134,14 +133,9 @@ public class FocusLock {
 
     public static boolean lock() {
         long until = System.currentTimeMillis() + FocusLockDuration.millis();
-        return Pref.setFocusLockFormat(FORMAT) && saveLockForRestart(until);
-    }
-
-    private static boolean saveLockForRestart(long until) {
-        // The confirmation dialog kills the process immediately on success, before apply() can finish.
-        return Pref.setFocusLockUntil(String.valueOf(until))
-                && Pref.setFocusLockUnlockRequestedAt("0")
-                && SharedPref.flush();
+        return Pref.setFocusLockFormat(FORMAT)
+                && Pref.setFocusLockUntil(String.valueOf(until))
+                && Pref.setFocusLockUnlockRequestedAt("0");
     }
 
     public static boolean requestUnlock() {
@@ -153,7 +147,9 @@ public class FocusLock {
     }
 
     public static boolean unlock() {
-        return canUnlockNow() && saveLockForRestart(0L);
+        if (!canUnlockNow()) return false;
+        return Pref.setFocusLockUntil("0")
+                && Pref.setFocusLockUnlockRequestedAt("0");
     }
 
     public static String formatDate(long millis) {

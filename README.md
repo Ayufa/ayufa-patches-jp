@@ -6,11 +6,12 @@
 
 # ayufa-patches-jp（Ayufa Patches JP）
 
-X（NewX / 旧Twitter）・Instagram・共通向けの [Morphe](https://morphe.software/) パッチを収録した、非公式の日本語設定UIバンドル（`.mpp`）です。パッチ本体とパッチ一覧の説明文は、[crimera/piko](https://github.com/crimera/piko) の `dev` ブランチ（全パッチ）のまま収録します。このリポジトリで独自に調整するのはPiko NewX設定画面の日本語文字列だけです（旧Twitter・Instagram・共通には上流の日本語リソースをそのまま収録します）。
+X（NewX / 旧Twitter）・Instagram・共通向けの [Morphe](https://morphe.software/) パッチを収録した、非公式の日本語設定UIバンドル（`.mpp`）です。パッチ本体とパッチ一覧の説明文は、[crimera/piko](https://github.com/crimera/piko) の全パッチのまま収録します。`main` ブランチは本家の安定版 `main`、`dev` ブランチ（Pre-release）は本家の `dev` にそれぞれ対応します。このリポジトリで独自に調整するのはPiko NewX設定画面の日本語文字列だけです（旧Twitter・Instagram・共通には上流の日本語リソースをそのまま収録します）。
 
-| 対象 | 上流 | このリポジトリでの変更 |
+| チャンネル | 上流 | このリポジトリでの変更 |
 | --- | --- | --- |
-| X（NewX / 旧Twitter: `com.twitter.android`）、Instagram（`com.instagram.android`）、共通 | Piko `dev` の全パッチ | `sources/piko/` に上流ソースをそのまま保持し、NewX設定画面の日本語リソースのみ維持・更新 |
+| 安定版（`main`） | Piko 安定版 `main` の全パッチ | `sources/piko/` に上流ソースをそのまま保持し、NewX設定画面の日本語リソースのみ維持・更新 |
+| 開発版（`dev` / Pre-release） | Piko `dev` の全パッチ | 同上（`dev` ブランチで追跡・Pre-release 公開） |
 
 ## 収録内容と対応版について
 
@@ -29,7 +30,7 @@ X（NewX / 旧Twitter）・Instagram・共通向けの [Morphe](https://morphe.s
 
 ## 同期とビルド
 
-GitHub Actionsが毎週Pikoの `dev` ブランチを確認し、更新があればレビュー用PRを作成します。同期スクリプトは、上流ソースの差分がNewX設定画面の日本語リソースと追跡記録だけに限られることを検証します。
+GitHub Actionsが毎週Pikoの安定版 `main` を確認し、更新があればレビュー用PRを作成します。同期スクリプトは、上流ソースの差分がNewX設定画面の日本語リソースと追跡記録だけに限られることを検証します。
 
 ビルドでは、上流ソースを使い捨てツリーへそのままコピーし、Pikoの全パッチ（NewX・旧Twitter・Instagram・共通）を除外せずにビルドします。パッチコードや説明文は書き換えません。バンドル情報とリリース番号のみ一時ツリーで設定します。詳しくは[上流同期の方針](docs/UPSTREAM.md)を参照してください。
 

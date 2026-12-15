@@ -1,10 +1,13 @@
-# Piko dev への追従
+# Piko 上流への追従（`main` 安定版 / `dev` 開発版）
 
-このリポジトリは、[crimera/piko](https://github.com/crimera/piko) の `dev` ブランチにある全パッチ（NewX・旧Twitter・Instagram・共通）をそのまま収録し、NewX設定画面の日本語文字列を維持・更新して配布するプロジェクトです。
+このリポジトリは、[crimera/piko](https://github.com/crimera/piko) の全パッチ（NewX・旧Twitter・Instagram・共通）をそのまま収録し、NewX設定画面の日本語文字列を維持・更新して配布するプロジェクトです。
+
+- **`main` ブランチ（安定版）**: 本家 Piko の安定版 `main` を追跡し、通常リリースとして公開します。
+- **`dev` ブランチ（開発版）**: 本家 Piko の `dev` を追跡し、Pre-release（`vX.Y.Z-dev.N`）として公開します。
 
 ## 変更の境界
 
-- `sources/piko/` は上流 `dev` のソースコピーです。
+- `sources/piko/` は各ブランチに対応する上流（`main` または `dev`）のソースコピーです。
 - コピー元のブランチ、コミット、Pikoバージョンは `sources/piko/UPSTREAM_BASE.md` に記録します。
 - 上流のパッチ実装、パッチ名、パッチ説明、オプション定義は変更しません。同期スクリプトはNewX設定UI用の日本語リソース以外の差分を許しません。
 - 独自に維持する日本語化の対象は `values-ja-rJP/newx/strings.xml` の設定画面文字列です。既存の日本語訳を保ち、新しいキーは上流の日本語リソースから補います。上流にも訳がないキーは英語表示のまま同期レポートに示します。旧Twitter・Instagram・共通の日本語設定リソースは上流のものをそのまま収録します。
@@ -15,7 +18,7 @@
 `.github/workflows/upstream-sync.yml` は毎週月曜日06:17 UTC（日本時間15:17）に実行し、手動実行もできます。
 
 1. `scripts/test_sync_piko_upstream.py` を含む同期ロジックのテストを実行します。
-2. `scripts/sync_piko_upstream.py` がPiko `dev` の最新ソースを取得し、NewX日本語設定リソースを合成します。
+2. `scripts/sync_piko_upstream.py` がPiko 安定版 `main` の最新ソースを取得し、NewX日本語設定リソースを合成します。
 3. コードや説明を含むソース全体が上流と一致すること、設定文字列のプレースホルダーが一致することを確認します。
 4. 変更がある場合だけ、このリポジトリにレビュー用PRを作成します。自動マージやリリースはしません。
 
@@ -31,7 +34,7 @@ PikoのGradleカタログ、Patcherバージョン、パッチコードを独自
 
 ## 移行
 
-この運用ではPikoの `dev` ブランチを基準にし、上流の全パッチ・説明をそのまま収録します。
+この運用では `main` を Piko 安定版 `main`、`dev` を Piko `dev` に対応させ、上流の全パッチ・説明をそのまま収録します。
 
 LINEの収録はv1.8.0で終了し、KakaoTalkの収録はv1.9.0で終了しました。どちらも現在のPikoバンドルには含まれません。
 

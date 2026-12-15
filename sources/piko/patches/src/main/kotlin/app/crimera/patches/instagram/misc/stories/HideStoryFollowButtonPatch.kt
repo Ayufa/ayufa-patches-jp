@@ -10,9 +10,10 @@ import app.crimera.patches.instagram.misc.settings.settingsPatch
 import app.crimera.patches.instagram.utils.Constants.COMPATIBILITY_INSTAGRAM
 import app.crimera.patches.instagram.utils.Constants.PREF_DESCRIPTOR
 import app.crimera.patches.instagram.utils.enableSettings
-import app.crimera.patches.instagram.utils.storyBindingFingerprint
 import app.crimera.patches.instagram.utils.storyComponentType
+import app.morphe.patcher.Fingerprint
 import app.morphe.patcher.InstructionLocation.MatchAfterImmediately
+import app.morphe.patcher.checkCast
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.literal
 import app.morphe.patcher.methodCall
@@ -31,10 +32,11 @@ val hideStoryFollowButtonPatch = patch(
     dependsOn(settingsPatch)
 
     execute {
-        val binding = storyBindingFingerprint(
-            storyComponentType("StoryFollowButtonViewComponent"),
+        val binding = Fingerprint(
+            returnType = "V",
+            parameters = listOf("Ljava/lang/Object;", "Ljava/lang/Object;"),
             filters = listOf(
-                opcode(Opcode.CHECK_CAST),
+                checkCast(storyComponentType("StoryFollowButtonViewComponent")),
                 methodCall(smali = "Ljava/lang/Number;->intValue()I"),
                 opcode(Opcode.MOVE_RESULT, location = MatchAfterImmediately()),
                 literal(8, location = MatchAfterImmediately()),

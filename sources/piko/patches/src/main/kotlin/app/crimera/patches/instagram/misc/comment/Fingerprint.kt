@@ -6,7 +6,6 @@
 
 package app.crimera.patches.instagram.misc.comment
 
-import app.crimera.patches.instagram.entity.decoder.USER_MODEL_CLASS_NAME
 import app.crimera.patches.instagram.utils.Constants.COMMENT_BUTTON_EXTENSION_CLASS
 import app.morphe.patcher.Fingerprint
 import app.morphe.patcher.InstructionFilter
@@ -30,12 +29,13 @@ private const val COMMENT_ACTIONS_STRING = "instagram_share_comment_to_story_ent
  * Builds the comment action buttons, starting with the comment action list.
  */
 internal object AddCommentButtonFingerprint : Fingerprint(
-    returnType = "Ljava/util/List;",
+    returnType = "Ljava/util/ArrayList;",
     strings = listOf(COMMENT_ACTIONS_STRING),
     filters = listOf(
-        fieldAccess(type = USER_MODEL_CLASS_NAME, opcode = Opcode.IGET_OBJECT),
-        newInstance("Ljava/util/ArrayList;", location = MatchAfterWithin(10)),
+        newInstance("Ljava/util/ArrayList;"),
         methodCall(smali = "Ljava/util/ArrayList;-><init>()V", location = MatchAfterImmediately()),
+        // The active user's ID can be read before the author of the selected comment.
+        fieldAccess(type = "Lcom/instagram/user/model/User;", opcode = Opcode.IGET_OBJECT, location = MatchAfterWithin(3)),
     ),
 )
 
@@ -44,7 +44,7 @@ internal object AddCommentButtonFingerprint : Fingerprint(
  * Each added button is inserted before this button, so the match must be cleared before every use.
  */
 internal object CommentActionButtonFingerprint : Fingerprint(
-    returnType = "Ljava/util/List;",
+    returnType = "Ljava/util/ArrayList;",
     strings = listOf(COMMENT_ACTIONS_STRING),
     filters = listOf(
         // 0: Action of the existing button.

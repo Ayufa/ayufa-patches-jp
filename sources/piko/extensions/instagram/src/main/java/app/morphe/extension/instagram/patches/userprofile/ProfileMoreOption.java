@@ -24,7 +24,6 @@ import app.morphe.extension.instagram.entity.ProfileInfo;
 import app.morphe.extension.instagram.constants.UI;
 import app.morphe.extension.crimera.ObjectBrowser;
 import app.morphe.extension.instagram.settings.ActivityHook;
-import app.morphe.extension.instagram.utils.InstaUtils;
 import app.morphe.extension.instagram.utils.Pref;
 import app.morphe.extension.instagram.entity.InstagramDialogBox;
 import app.morphe.extension.instagram.entity.InstagramButton;
@@ -101,7 +100,7 @@ public class ProfileMoreOption {
                         }
 
                         if (toCopy && text != null && text.length() > 0) {
-                            InstaUtils.setClipboard(text);
+                            Utils.setClipboard(text);
                             Utils.showToastShort(str("piko_copied"));
                         }
                     } catch (Exception e) {

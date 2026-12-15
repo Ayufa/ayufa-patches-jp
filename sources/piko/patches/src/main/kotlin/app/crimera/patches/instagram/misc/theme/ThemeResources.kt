@@ -28,8 +28,6 @@ private const val STOCK_CLIPS_COMPOSER_BACKGROUND =
 private const val STOCK_CLIPS_COMPOSER_BACKGROUND_COLOR = "#ff25292e"
 private const val STORY_LOADING_BACKGROUND = "piko_story_loading_background"
 private const val STOCK_STORY_LOADING_BACKGROUND = "#ff25292e"
-private const val PRIMARY_BUTTON_BACKGROUND = "igds_prism_primary_button_background_indigo"
-private const val LIGHT_PRIMARY_BUTTON_BACKGROUND = "piko_light_primary_button_background"
 // Instagram inlines or drops these aliases in some releases.
 private val optionalStockColors = setOf(
     "baseline_neutral_10_with_surface_tint_dark_alpha_14",
@@ -79,14 +77,14 @@ private val themedWhiteSurfaceAttrs =
 
 private val amoledDayOverrides =
     mapOf(
-        PRISM_BLACK to "#ff000000",
+        "igds_prism_black" to "#ff000000",
     )
 
 private val amoledNightOverrides =
     mapOf(
         "igds_secondary_background" to "@color/bds_black",
         "igds_elevated_background" to "@color/bds_black",
-        PRISM_BLACK to "#ff000000",
+        "igds_prism_black" to "#ff000000",
     )
 
 private val stockLightOverflowStampBackgrounds =
@@ -95,13 +93,6 @@ private val stockLightOverflowStampBackgrounds =
             (STOCK_PRISM_OVERFLOW_STAMP_BACKGROUND to "#fff3f5f7"),
         "@color/bds_grey_1" to
             (STOCK_LEGACY_OVERFLOW_STAMP_BACKGROUND to "#ffefefef"),
-    )
-
-private val materialYouLightColorMappings =
-    mapOf(
-        STORY_LOADING_BACKGROUND to STOCK_STORY_LOADING_BACKGROUND,
-        // Follow and comment send need a dark fill behind their white text and arrow.
-        PRIMARY_BUTTON_BACKGROUND to "@color/$LIGHT_PRIMARY_BUTTON_BACKGROUND",
     )
 
 private val materialYouLightDrawableMappings =
@@ -114,7 +105,7 @@ private val materialYouCreationButtonMappings =
         CREATION_BUTTON_BACKGROUND to "@android:color/system_neutral2_800",
     )
 
-internal fun Document.remapSurfaceAndMediaColors() {
+private fun Document.remapSurfaceAndMediaColors() {
     val items = getElementsByTagName("item")
     for (index in 0 until items.length) {
         val item = items.item(index) as? Element ?: continue
@@ -126,10 +117,7 @@ internal fun Document.remapSurfaceAndMediaColors() {
             item.textContent == "@color/abc_decor_view_status_guard_light"
         ) {
             item.textContent = "@color/bds_white"
-        } else if (
-            (name in themedWhiteSurfaceAttrs && item.textContent == "@color/cardview_light_background") ||
-            (name == "igds_color_primary_background" && item.textContent == "@color/bds_white")
-        ) {
+        } else if (name in themedWhiteSurfaceAttrs && item.textContent == "@color/cardview_light_background") {
             item.textContent = "@color/background_floating_material_light"
         }
     }
@@ -220,7 +208,7 @@ internal fun preserveLightStoryBackground() {
     // Light surfaces share this color with stories, whose controls stay white.
     writeColors("res/values", mapOf(STORY_LOADING_BACKGROUND to STOCK_STORY_LOADING_BACKGROUND))
     listOf("res/values-night", "res/values-v31", "res/values-night-v31").forEach { path ->
-        writeColors(path, mapOf(STORY_LOADING_BACKGROUND to "@color/$PRISM_GRAY_09"))
+        writeColors(path, mapOf(STORY_LOADING_BACKGROUND to "@color/igds_prism_gray_09"))
     }
     document("res/values/public.xml").use { document ->
         document.ensurePublicResource("color", STORY_LOADING_BACKGROUND)
@@ -235,7 +223,7 @@ internal fun preserveLightStoryBackground() {
                 val item = items.item(index) as? Element ?: continue
                 if (
                     item.getAttribute("name") == "igds_color_stories_loading_background" &&
-                    item.textContent == "@color/$PRISM_GRAY_09"
+                    item.textContent == "@color/igds_prism_gray_09"
                 ) {
                     item.textContent = "@color/$STORY_LOADING_BACKGROUND"
                     replacements++
@@ -244,27 +232,6 @@ internal fun preserveLightStoryBackground() {
         }
     }
     check(replacements > 0) { "Unable to preserve the light story background" }
-}
-
-internal fun Document.tintDefaultButtonColor() {
-    val items = getElementsByTagName("item")
-    val normal = (0 until items.length).map { items.item(it) as Element }.singleOrNull { item ->
-        item.hasAttribute("android:color") && (0 until item.attributes.length).none {
-            item.attributes.item(it).nodeName.startsWith("android:state_")
-        }
-    } ?: error("Expected a single default color for the light primary button")
-    normal.setAttribute("android:color", "@color/badge_color")
-}
-
-internal fun preserveLightPrimaryButtonStates() {
-    // Keep Instagram's pressed and disabled colors without changing the shared stock selector.
-    val stock = readColors("res/values/colors.xml").getValue(PRIMARY_BUTTON_BACKGROUND).removePrefix("@color/")
-    val source = resourceFile("res/color/$stock.xml")
-    check(source.isFile) { "Unable to find the light primary button selector" }
-    val target = "$LIGHT_PRIMARY_BUTTON_BACKGROUND.xml"
-    source.copyTo(resourceFile("res/color").resolve(target), overwrite = true)
-    document("res/color/$target").use { it.tintDefaultButtonColor() }
-    document("res/values/public.xml").use { it.ensurePublicResource("color", LIGHT_PRIMARY_BUTTON_BACKGROUND) }
 }
 
 internal fun preserveLightClipsComposerContrast() {
@@ -349,9 +316,9 @@ internal fun restoreApi31Base(
     )
 }
 
-internal fun materialYouOverlayValues(night: Boolean, whiteBackground: Boolean = false): OverlayValues {
-    val values = dynamicOverlayMappings(night, whiteBackground) + materialYouCreationButtonMappings +
-        if (night) emptyMap() else materialYouLightColorMappings
+internal fun materialYouOverlayValues(night: Boolean): OverlayValues {
+    val values = dynamicOverlayMappings(night) + materialYouCreationButtonMappings +
+        if (night) emptyMap() else mapOf(STORY_LOADING_BACKGROUND to STOCK_STORY_LOADING_BACKGROUND)
     val api34Values = values + materialYouSwitchApi34Mappings(night)
     val drawableMappings =
         if (night) emptyMap() else materialYouLightDrawableMappings
@@ -365,21 +332,21 @@ internal fun materialYouOverlayValues(night: Boolean, whiteBackground: Boolean =
     )
 }
 
-internal fun writeMaterialYouOverlay(night: Boolean, whiteBackground: Boolean = false): File =
+internal fun writeMaterialYouOverlay(night: Boolean): File =
     buildThemeOverlayTable(
         sourceManifest = resourceFile("AndroidManifest.xml"),
         sourcePublic = resourceFile("res/values/public.xml"),
         packageName = packageMetadata.packageName,
         outputFile =
             resourceFile(
-                when {
-                    night -> "assets/piko/material_you_dark.arsc"
-                    whiteBackground -> "assets/piko/material_you_light_white.arsc"
-                    else -> "assets/piko/material_you_light.arsc"
+                if (night) {
+                    "assets/piko/material_you_dark.arsc"
+                } else {
+                    "assets/piko/material_you_light.arsc"
                 },
                 copy = false,
             ),
-        values = supportedOverlayValues(materialYouOverlayValues(night, whiteBackground)),
+        values = supportedOverlayValues(materialYouOverlayValues(night)),
     )
 
 internal fun writeAmoledOverlay(
@@ -452,7 +419,7 @@ private fun applyLegacyAmoledTheme() {
     document("res/values-night/colors.xml").use { document ->
         val colors = document.getElementsByTagName("color")
         amoledNightOverrides
-            .filterKeys { it != PRISM_BLACK }
+            .filterKeys { it != "igds_prism_black" }
             .forEach { (name, value) ->
                 colors.findElementByAttributeValueOrThrow("name", name).textContent = value
             }
@@ -509,7 +476,7 @@ private fun resolveBaseColors(
 
 private fun missingOptionalStockColors(): Set<String> = optionalStockColors - readColors("res/values/colors.xml").keys
 
-internal fun supportedOverlayValues(values: OverlayValues): OverlayValues {
+private fun supportedOverlayValues(values: OverlayValues): OverlayValues {
     val missing = missingOptionalStockColors()
 
     return values.copy(

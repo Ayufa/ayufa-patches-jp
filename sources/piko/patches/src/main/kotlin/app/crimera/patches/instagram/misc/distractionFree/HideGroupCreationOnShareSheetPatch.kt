@@ -25,8 +25,9 @@ import com.android.tools.smali.dexlib2.Opcode
 internal object ShareSheetItemsBinderFingerprint : Fingerprint(
     returnType = "V",
     parameters = listOf("Ljava/util/List;", "Z", USER_SESSION_CLASS),
+    definingClass = "Lcom/instagram/direct/fragment/sharesheet/view/DirectShareSheetFragmentMessageComposerViewBinder;",
     filters = listOf(
-        opcode(Opcode.CONST_4),
+        opcode(Opcode.GOTO_16),
         fieldAccess(
             type = "Lcom/instagram/direct/fragment/sharesheet/groupsendbutton/shared/GroupSendButton;",
             opcode = Opcode.IGET_OBJECT,

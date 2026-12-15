@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Mirror crimera/piko (dev); preserve only the Japanese NewX settings translation."""
+"""Mirror stable crimera/piko main; preserve only the Japanese NewX settings translation."""
 from __future__ import annotations
 
 import argparse
@@ -19,7 +19,7 @@ from typing import Iterable
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE_DIR = ROOT / "sources" / "piko"
 UPSTREAM_URL = "https://github.com/crimera/piko.git"
-UPSTREAM_BRANCH = "dev"
+UPSTREAM_BRANCH = "main"
 ENGLISH_STRINGS = "patches/src/main/resources/addresources/values/newx/strings.xml"
 JAPANESE_STRINGS = "patches/src/main/resources/addresources/values-ja-rJP/newx/strings.xml"
 UPSTREAM_PATCH_LIST = "patches-list.json"

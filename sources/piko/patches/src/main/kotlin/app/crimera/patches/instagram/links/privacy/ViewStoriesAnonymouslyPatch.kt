@@ -65,7 +65,7 @@ val viewStoriesAnonymouslyPatch =
             val excludedReelPredicate = consumed[10].methodReference
             val reelOwnerIdField = consumed[13].fieldReference
             val mediaField = consumed[14].fieldReference
-            val mediaCallerId = consumed[16].getInstruction<NarrowLiteralInstruction>().narrowLiteral
+            val mediaCallerId = consumed[15].getInstruction<NarrowLiteralInstruction>().narrowLiteral
             val mediaConversion = consumed[17].methodReference
             val aggregateMethod = consumed[19].methodReference
             val itemSeenTimestampMethod = consumed[20].methodReference
@@ -74,8 +74,10 @@ val viewStoriesAnonymouslyPatch =
             val reelTypeClass = ReelTypeFingerprint.originalClassDef.type
             val reelTypeField = classDefBy(reelModelClass).fields.single { it.type == reelTypeClass }
 
-            val holderClass = PromptStoryProgressFingerprint.originalClassDef.type
-            addStoryHeaderCaptureHook(holderClass, reelParentClass)
+            val headerBindingMethod = StoryHeaderBindingFingerprint.matchOrNull()?.method
+                ?: StoryToolbarBindingFingerprint.method
+            val holderClass = headerBindingMethod.parameterTypes[STORY_HEADER_HOLDER_PARAMETER].toString()
+            addStoryHeaderCaptureHook(headerBindingMethod)
             addStoryHeaderBridgeHook(
                 StoryHeaderBindingExtensionFingerprint.method,
                 holderClass,
@@ -84,6 +86,8 @@ val viewStoriesAnonymouslyPatch =
                 reelTypeField,
             )
 
+            val standardProgressMethod = StandardStoryProgressFingerprint.matchOrNull()?.method
+                ?: DelegatedStoryProgressFingerprint.method
             listOf(
                 Triple(
                     PromptStoryProgressFingerprint.method,
@@ -91,7 +95,7 @@ val viewStoriesAnonymouslyPatch =
                     PromptStoryProgressExtensionFingerprint,
                 ),
                 Triple(
-                    StandardStoryProgressFingerprint.method,
+                    standardProgressMethod,
                     "captureFromStandardProgress",
                     StandardStoryProgressExtensionFingerprint,
                 ),
@@ -194,7 +198,7 @@ val viewStoriesAnonymouslyPatch =
                 iget-object p2, p2, $reelOwnerIdField
                 const-string p1, "itas-android"
                 const p4, $mediaCallerId
-                invoke-virtual {p3, p4, p1}, $mediaConversion
+                invoke-virtual {p3, p1, p4}, $mediaConversion
                 move-result-object p3
                 if-eqz p3, :piko_request_unavailable
                 new-instance p1, $pendingSeenClass
@@ -210,7 +214,7 @@ val viewStoriesAnonymouslyPatch =
             )
 
             storySeenScheduleFingerprint(pendingSeenClass, requestBuilder).match().let {
-                val managerGetter = it.instructionMatches[2].methodReference
+                val managerGetter = it.instructionMatches.first().methodReference
                 val scheduleRequest = it.instructionMatches.last().methodReference
                 it.method.addInstructions(
                     0,

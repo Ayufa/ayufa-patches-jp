@@ -29,12 +29,12 @@ import app.morphe.patcher.patch.patch
 import app.morphe.patcher.resource.ResourceType
 import app.morphe.patcher.resourceLiteral
 import app.morphe.patcher.string
-import app.morphe.patcher.util.addInstructionsAtControlFlowLabel
 import app.morphe.patcher.util.getReference
 import app.morphe.patcher.util.registersUsed
 import app.morphe.patcher.util.smali.ExternalLabel
 import app.morphe.util.indexOfFirstInstructionReversedOrThrow
 import com.android.tools.smali.dexlib2.Opcode
+import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 
 private const val EXTENSION = "$PATCHES_DESCRIPTOR/dm/EphemeralMediaPatch;"
@@ -44,12 +44,17 @@ internal object EphemeralMediaJsonParserFingerprint : Fingerprint(
     returnType = "Ljava/lang/Object;",
     parameters = listOf("L"),
     filters = listOf(
-        string("seen_count"),
-        string("view_mode"),
-        fieldAccess(opcode = Opcode.IPUT_OBJECT, type = "Ljava/lang/String;"),
-        string("tap_models"),
+        // The key switch of the parser loop.
+        opcode(Opcode.IF_EQ),
+        methodCall(returnType = "Ljava/lang/String;", location = MatchAfterImmediately()),
+        opcode(Opcode.MOVE_RESULT_OBJECT, MatchAfterImmediately()),
+        methodCall(definingClass = "Ljava/lang/String;", name = "hashCode", location = MatchAfterImmediately()),
         string("url_expire_at_secs"),
         fieldAccess(opcode = Opcode.IPUT_OBJECT, type = "Ljava/lang/Long;"),
+        string("tap_models"),
+        string("view_mode"),
+        fieldAccess(opcode = Opcode.IPUT_OBJECT, type = "Ljava/lang/String;"),
+        string("seen_count"),
         opcode(Opcode.RETURN_OBJECT),
     ),
 )
@@ -82,18 +87,19 @@ val makeEphemeralPermanentPatch =
 
             EphemeralMediaJsonParserFingerprint.let {
                 markServerResponseParsers(it.method.parameterTypes.single().toString())
-                val viewModeField = it.instructionMatches[2].fieldReference
-                val expireAtField = it.instructionMatches[5].fieldReference
-                val result = it.instructionMatches.last()
-                val ephemeralMediaRegister = result.instruction.registersUsed.single()
-                if (it.method.implementation!!.registerCount > 16 || ephemeralMediaRegister < 2) {
-                    throw PatchException("Expected two free low registers at the ephemeral parser return")
+                if (it.method.implementation!!.registerCount > 16) {
+                    throw PatchException("Ephemeral parser argument requires a range invoke")
                 }
+                val ifEq = it.instructionMatches.first()
+                val expireAtField = it.instructionMatches[5].fieldReference
+                val viewModeField = it.instructionMatches[8].fieldReference
+                val ephemeralMediaRegister = it.instructionMatches.last().getInstruction<OneRegisterInstruction>().registerA
+                val (registerA, registerB) = ifEq.instruction.registersUsed
 
-                // The parser jumps to the populated object return and has an earlier null return.
-                it.method.addInstructionsAtControlFlowLabel(
-                    result.index,
+                it.method.addInstructions(
+                    ifEq.index,
                     """
+                    if-ne v$registerA, v$registerB, :piko
 
                     iget-object v0, v$ephemeralMediaRegister, $expireAtField
                     iget-object v1, v$ephemeralMediaRegister, $viewModeField
@@ -102,7 +108,9 @@ val makeEphemeralPermanentPatch =
                     move-result-object v1
 
                     iput-object v1, v$ephemeralMediaRegister, $viewModeField
+                    return-object v$ephemeralMediaRegister
                     """.trimIndent(),
+                    ExternalLabel("piko", it.method.getInstruction(ifEq.index)),
                 )
             }
             // The parameters sit above v15, so they are copied to v0 and v1 (unused at the start) to be passed on.
