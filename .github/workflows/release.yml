@@ -1,11 +1,11 @@
 name: Release
 
-# Builds the X (NewX) .mpp with Japanese settings UI strings and, when
-# publishing, creates the GitHub release for tag v<version> and refreshes
-# patches-bundle.json on main.
+# Builds the full Piko .mpp (NewX, Twitter, Instagram, shared) with Japanese
+# settings UI strings and, when publishing, creates the GitHub release for tag
+# v<version> and refreshes patches-bundle.json on main.
 #
 # Publish paths:
-#   - push a tag vX.Y.Z, or
+#   - push a tag vX.Y.Z or vX.Y.Z-dev.N, or
 #   - run manually with publish_release = true.
 # A manual run with publish_release = false only builds and verifies,
 # uploading the bundle as a workflow artifact.
@@ -59,13 +59,18 @@ jobs:
             VERSION="$INPUT_VERSION"
             PUBLISH="$INPUT_PUBLISH"
           fi
-          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
             echo "Invalid version: $VERSION" >&2
             exit 1
           fi
+          PRERELEASE="false"
+          if [[ "$VERSION" == *-* ]]; then
+            PRERELEASE="true"
+          fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "publish=$PUBLISH" >> "$GITHUB_OUTPUT"
-          echo "Ayufa Patches JP v$VERSION (publish=$PUBLISH)"
+          echo "prerelease=$PRERELEASE" >> "$GITHUB_OUTPUT"
+          echo "Ayufa Patches JP v$VERSION (publish=$PUBLISH, prerelease=$PRERELEASE)"
 
       - name: Setup Java
         uses: actions/setup-java@v4
@@ -132,7 +137,12 @@ jobs:
           if gh release view "v$VERSION" >/dev/null 2>&1; then
             gh release upload "v$VERSION" $ASSETS --clobber
           else
+            RELEASE_FLAGS=()
+            if [ "${{ steps.version.outputs.prerelease }}" = "true" ]; then
+              RELEASE_FLAGS+=(--prerelease)
+            fi
             gh release create "v$VERSION" $ASSETS \
+              "${RELEASE_FLAGS[@]}" \
               --title "Ayufa Patches JP v$VERSION" \
               --notes-file bins/release-notes.md \
               --target "$GITHUB_SHA"
