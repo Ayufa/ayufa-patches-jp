@@ -17,9 +17,9 @@ def main() -> None:
     version = metadata["version"]
     targets = "、".join(metadata.get("x_targets_declared_by_upstream", [])) or "記録なし"
     manifest = summary.get("manifest", {})
-    translated = summary.get("japanese_settings_strings", 0)
     translatable = summary.get("japanese_settings_translatable", 0)
     untranslated = summary.get("japanese_settings_untranslated", [])
+    translated = max(0, translatable - len(untranslated))
 
     lines = [
         f"X（NewX）パッチを収録した日本語設定UIバンドル `patches-{version}.mpp` を公開します。",
