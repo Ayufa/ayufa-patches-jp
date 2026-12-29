@@ -31,6 +31,8 @@
 
 PikoのGradleカタログ、Patcherバージョン、パッチコードを独自に書き換えるビルド時適応は行いません。バンドル名・配布情報・バンドル版数だけは使い捨てツリーで設定します。
 
+上流が共通ライブラリのGitHub Packagesレジストリを `crimera` org から `piko-org` org へ移行したため、使い捨てツリーの `settings.gradle.kts` に旧URL（`maven.pkg.github.com/crimera/`）が残っている場合だけ、`maven.pkg.github.com/piko-org/` に読み替えます（`rewrite_package_registry`。上流ソース自体は変更しません）。
+
 `scripts/verify_bundle.py`は、バンドルの全拡張機能・設定リソース・MANIFESTを検査し、生成されたパッチ一覧の名前・説明・対象版宣言を上流`patches-list.json`の全件と照合します。上流コードに記された対象版は宣言値として記録しますが、同期・ビルド・一覧照合のみで実機互換性を確認したとは扱いません。
 
 ## 移行
